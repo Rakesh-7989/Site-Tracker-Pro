@@ -163,10 +163,11 @@ describe("Cloudflare Phase 8 Site Controls Repository", () => {
     expect(await repo.updateRaBillStatus(ctxOwner, "proj_1", "ra_1", { status: "paid", paidAmount: 237500 })).toBe(true);
     expect(state.raBills[0].paid_amount).toBe(237500);
 
-    // Partner org can read all three
+    // Partner org can read RFI & change orders, while RA bills stay owner-org only
     expect(await repo.listRfis(ctxPartner, "proj_1")).toHaveLength(1);
     expect(await repo.listChangeOrders(ctxPartner, "proj_1")).toHaveLength(1);
-    expect(await repo.listRaBills(ctxPartner, "proj_1")).toHaveLength(1);
+    expect(await repo.listRaBills(ctxOwner, "proj_1")).toHaveLength(1);
+    await expect(repo.listRaBills(ctxPartner, "proj_1")).rejects.toThrow(TenantSecurityError);
   });
 
   it("blocks viewer role and partner org from mutating site controls", async () => {

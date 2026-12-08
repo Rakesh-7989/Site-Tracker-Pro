@@ -168,7 +168,7 @@ export class Phase8SiteControlsRepository {
   // ── RA BILLS ────────────────────────────────────────────────────────────────
 
   async listRaBills(ctx: SecurityContext, projectId: string) {
-    await assertProjectReadable(this.db, ctx, projectId);
+    await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: RA bills are restricted to the owner organization.");
     const { results } = await this.db
       .prepare(
         `SELECT id, project_id, no, subcontractor, scope, bill_amount, cumulative, retention_pct, paid_amount, status, bill_date
@@ -559,8 +559,16 @@ export class Phase8SiteControlsRepository {
 
   // ── PROJECT MEMBERS & ACCESS REQUESTS ──────────────────────────────────────
 
-  async addProjectMember(ctx: SecurityContext, projectId: string, profileId: string, role: string): Promise<void> {
+  private assertProjectManagerRole(ctx: SecurityContext): void {
     assertWriteRole(ctx);
+    const r = ctx.role.toLowerCase();
+    if (!ctx.isAdmin && !["pm", "project_admin", "promoter", "orgadmin", "superadmin", "admin", "owner"].includes(r)) {
+      throw new TenantSecurityError("Forbidden: Project manager or admin role required.");
+    }
+  }
+
+  async addProjectMember(ctx: SecurityContext, projectId: string, profileId: string, role: string): Promise<void> {
+    this.assertProjectManagerRole(ctx);
     await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: Only the owner organization can manage project members.");
     await this.db
       .prepare(
@@ -577,7 +585,7 @@ export class Phase8SiteControlsRepository {
   }
 
   async removeProjectMember(ctx: SecurityContext, projectId: string, profileId: string): Promise<boolean> {
-    assertWriteRole(ctx);
+    this.assertProjectManagerRole(ctx);
     await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: Only the owner organization can remove project members.");
     const res = await this.db
       .prepare(
@@ -616,10 +624,10 @@ export class Phase8SiteControlsRepository {
     const { results } = await this.db
       .prepare(
         `SELECT r.id, r.project_id, r.requester_id, r.created_at,
-                u.name AS requester_name, m.role AS requester_role
+                u.full_name AS requester_name, m.role AS requester_role
          FROM project_access_requests r
          LEFT JOIN users u ON u.id = r.requester_id
-         LEFT JOIN memberships m ON m.user_id = r.requester_id AND m.org_id = ?
+         LEFT JOIN org_members m ON m.profile_id = r.requester_id AND m.org_id = ? AND m.status = 'active'
          WHERE r.project_id = ? AND r.status = 'pending'
          ORDER BY r.created_at ASC`
       )
@@ -629,30 +637,30 @@ export class Phase8SiteControlsRepository {
   }
 
   async reviewAccessRequest(ctx: SecurityContext, requestId: string, decision: "approved" | "rejected"): Promise<boolean> {
-    assertWriteRole(ctx);
+    this.assertProjectManagerRole(ctx);
     const reqRow = await this.db
       .prepare(
         `SELECT r.id, r.project_id, r.requester_id, m.role AS member_role
          FROM project_access_requests r
          JOIN projects p ON p.id = r.project_id
-         LEFT JOIN memberships m ON m.user_id = r.requester_id AND m.org_id = p.org_id
-         WHERE r.id = ? AND p.org_id = ?`
+         LEFT JOIN org_members m ON m.profile_id = r.requester_id AND m.org_id = p.org_id AND m.status = 'active'
+         WHERE r.id = ? AND p.org_id = ? AND r.status = 'pending'`
       )
       .bind(requestId, ctx.orgId)
       .first<{ id: string; project_id: string; requester_id: string; member_role: string | null }>();
     if (!reqRow) {
-      throw new TenantSecurityError("Forbidden: Access request not found in your organization.");
+      throw new TenantSecurityError("Forbidden: Pending access request not found in your organization.");
     }
-    const res = await this.db
+    const updateStmt = this.db
       .prepare(
         `UPDATE project_access_requests
          SET status = ?, reviewed_by = ?, reviewed_at = datetime('now')
-         WHERE id = ?`
+         WHERE id = ? AND status = 'pending'`
       )
-      .bind(decision, ctx.userId, requestId)
-      .run();
+      .bind(decision, ctx.userId, requestId);
+
     if (decision === "approved") {
-      await this.db
+      const memberStmt = this.db
         .prepare(
           `INSERT INTO project_members (project_id, profile_id, role, assigned_at, assigned_by, removed_at)
            VALUES (?, ?, ?, datetime('now'), ?, NULL)
@@ -661,9 +669,12 @@ export class Phase8SiteControlsRepository {
              assigned_by = excluded.assigned_by,
              removed_at = NULL`
         )
-        .bind(reqRow.project_id, reqRow.requester_id, reqRow.member_role || "viewer", ctx.userId)
-        .run();
+        .bind(reqRow.project_id, reqRow.requester_id, reqRow.member_role || "viewer", ctx.userId);
+      const batchRes = await this.db.batch([updateStmt, memberStmt]);
+      return (batchRes[0]?.meta?.changes ?? 0) > 0;
     }
+
+    const res = await updateStmt.run();
     return (res.meta?.changes ?? 0) > 0;
   }
 
@@ -675,7 +686,7 @@ export class Phase8SiteControlsRepository {
       .prepare(
         `SELECT d.id, p.org_id, d.project_id, d.transcript_text, d.voice_audio_url,
                 d.photo_lat, d.photo_lon, d.promoter_phone_e164, d.attempts,
-                d.sent_at, d.created_at, u.name AS supervisor_name
+                d.sent_at, d.created_at, u.full_name AS supervisor_name
          FROM dpr_messages d
          JOIN projects p ON p.id = d.project_id
          LEFT JOIN users u ON u.id = d.supervisor_id
@@ -693,7 +704,7 @@ export class Phase8SiteControlsRepository {
       .prepare(
         `SELECT d.id, p.org_id, d.project_id, d.transcript_text, d.voice_audio_url,
                 d.photo_lat, d.photo_lon, d.promoter_phone_e164, d.attempts,
-                d.sent_at, d.created_at, u.name AS supervisor_name
+                d.sent_at, d.created_at, u.full_name AS supervisor_name
          FROM dpr_messages d
          JOIN projects p ON p.id = d.project_id
          LEFT JOIN users u ON u.id = d.supervisor_id

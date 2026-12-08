@@ -134,7 +134,7 @@ export async function uploadDrawingFile(
     const path = drawingObjectPath(projectId, drawingId, fileName);
     if (isCloudflareBackendEnabled()) {
       const blob = typeof Blob !== "undefined" && file instanceof Blob ? file : new Blob([file]);
-      const cf = await cloudflareStorage.upload(blob, drawingFolder(projectId, drawingId), safeName);
+      const cf = await cloudflareStorage.upload(blob, drawingFolder(projectId, drawingId), safeName, { projectId });
       if (!cf.ok) return { ok: false, error: cf.error || "Upload failed" };
       return ok({ path: cf.key ?? path });
     }
@@ -160,7 +160,8 @@ export async function deleteDrawingFiles(client: any, paths: string[]): Promise<
 export async function drawingFileUrl(client: any, path: string, expiresIn = 300): Promise<Result<string>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      return ok(cloudflareStorage.getFileUrl(path));
+      const signed = await cloudflareStorage.getSignedFileUrl(path);
+      return ok(signed ?? cloudflareStorage.getFileUrl(path));
     }
     const { data, error } = await client
       .storage.from(DRAWING_BUCKET).createSignedUrl(path, expiresIn);

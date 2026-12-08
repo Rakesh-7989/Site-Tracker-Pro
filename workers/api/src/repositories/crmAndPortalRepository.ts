@@ -6,7 +6,7 @@
  * with project-level tenant & cross-org partner access checks on D1.
  */
 
-import { TenantSecurityError, type SecurityContext } from "../middleware/tenant";
+import { assertWriteRole, TenantSecurityError, type SecurityContext } from "../middleware/tenant";
 import { assertProjectOwnerOrg, assertProjectReadable } from "./projectAccess";
 
 export class CrmAndPortalRepository {
@@ -219,6 +219,7 @@ export class CrmAndPortalRepository {
       status?: "open" | "in_progress" | "resolved" | "closed";
     }
   ) {
+    assertWriteRole(ctx);
     await this.assertDrawingReadable(ctx, drawingId);
     await this.db
       .prepare(
@@ -247,6 +248,7 @@ export class CrmAndPortalRepository {
       status?: "open" | "in_progress" | "resolved" | "closed";
     }
   ): Promise<boolean> {
+    assertWriteRole(ctx);
     await this.assertDrawingReadable(ctx, drawingId);
     const sets: string[] = [];
     const values: unknown[] = [];
@@ -265,8 +267,11 @@ export class CrmAndPortalRepository {
     if (sets.length === 0) return false;
     values.push(commentId, drawingId);
 
+    const ownershipSql = ctx.isAdmin ? "" : " AND author_id = ?";
+    if (!ctx.isAdmin) values.push(ctx.userId);
+
     const res = await this.db
-      .prepare(`UPDATE drawing_comments SET ${sets.join(", ")} WHERE id = ? AND drawing_id = ?`)
+      .prepare(`UPDATE drawing_comments SET ${sets.join(", ")} WHERE id = ? AND drawing_id = ?${ownershipSql}`)
       .bind(...values)
       .run();
 
@@ -389,7 +394,8 @@ export class CrmAndPortalRepository {
       signatureData: string;
     }
   ) {
-    await assertProjectReadable(this.db, ctx, projectId);
+    assertWriteRole(ctx);
+    await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: Only the owner organization can record handover signatures.");
     await this.db
       .prepare(
         `INSERT INTO handover_signatures (id, project_id, signature_data, signed_by)

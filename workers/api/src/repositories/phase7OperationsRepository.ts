@@ -23,7 +23,7 @@ export class Phase7OperationsRepository {
   // ── BOQ ITEMS ───────────────────────────────────────────────────────────────
 
   async listBoqItems(ctx: SecurityContext, projectId: string) {
-    await assertProjectReadable(this.db, ctx, projectId);
+    await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: BOQ items are restricted to the owner organization.");
     const { results } = await this.db
       .prepare(
         `SELECT id, project_id, item_code, item_name, unit, qty, rate, amount, status, created_at

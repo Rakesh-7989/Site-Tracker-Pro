@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { getTypedClient, type TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 type ActionFn = (c: TypedSupabaseClient) => Promise<{ ok: boolean; error?: string }>;
 
@@ -36,13 +37,13 @@ export function useAction(
       optimistic?.apply();
 
       const client = await getTypedClient();
-      if (!client) {
+      if (!client && !isCloudflareBackendEnabled()) {
         setError(beMsg);
         optimistic?.rollback?.();
         setBusy(null);
         return;
       }
-      const res = await fn(client);
+      const res = await fn(client as TypedSupabaseClient);
       if (!res.ok) {
         setError(res.error ?? afMsg);
         optimistic?.rollback?.();

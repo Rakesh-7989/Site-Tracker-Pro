@@ -33,7 +33,7 @@ describe("cloudflareClient toAppAuthSession", () => {
 
     expect(session.user.id).toBe("usr_1");
     expect(session.user.name).toBe("Rakesh Boyapati");
-    expect(session.user.identityRole).toBe("orgadmin");
+    expect(session.user.identityRole).toBe("pm");
     expect(session.user.isStaff).toBe(false);
     expect(session.activeOrgId).toBe("org_2");
     expect(session.orgs).toHaveLength(2);

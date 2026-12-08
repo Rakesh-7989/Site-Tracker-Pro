@@ -156,7 +156,8 @@ describe("Cloudflare Phase 7 Operations Repository", () => {
     await repo.createLabourWorker(ctxA, "proj_1", { id: "lab_1", name: "Raju", trade: "Mason", wage: 800 });
     await repo.recordAttendance(ctxA, "proj_1", { id: "att_1", attendeeKind: "labour", labourId: "lab_1", attendeeName: "Raju" });
 
-    expect(await repo.listBoqItems(ctxPartner, "proj_1")).toHaveLength(1);
+    expect(await repo.listBoqItems(ctxA, "proj_1")).toHaveLength(1);
+    await expect(repo.listBoqItems(ctxPartner, "proj_1")).rejects.toThrow(TenantSecurityError);
     expect(await repo.listInventoryTransactions(ctxPartner, "proj_1")).toHaveLength(1);
     expect(await repo.listLabourRegister(ctxPartner, "proj_1")).toHaveLength(1);
     expect(await repo.listAttendance(ctxPartner, "proj_1")).toHaveLength(1);

@@ -21,6 +21,9 @@ import {
   assertStorageDeleteAccess,
   assertStorageReadAccess,
   buildTenantStorageKey,
+  isAllowedUploadFile,
+  signStorageUrlToken,
+  verifyStorageUrlToken,
 } from "./middleware/storageAuth";
 import { assertProjectOwnerOrg } from "./repositories/projectAccess";
 import { PaymentSettlementRepository, type RazorpayWebhookPayload } from "./repositories/paymentSettlementRepository";
@@ -102,7 +105,7 @@ export default {
         headers: {
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With, X-Razorpay-Signature, X-Org-Id",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With, X-Razorpay-Signature, X-Org-Id, X-Filename, X-Folder, X-Project-Id",
           "Access-Control-Max-Age": "86400",
         },
       });
@@ -442,40 +445,66 @@ export default {
       if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
         return json({ ok: false, error: "Razorpay credentials not configured in Workers environment" }, 500);
       }
-
-      const body = (await request.json()) as {
-        amountInPaisa: number;
-        description: string;
-        customer?: { name?: string; email?: string; contact?: string };
-        notes?: Record<string, string>;
-        org_id?: string;
-      };
-
-      // Scoped payment link: caller may only mint links for their own org.
-      if (body.org_id && body.org_id !== auth.org_id) {
-        return json({ ok: false, error: "org scope mismatch" }, 403);
+      const orgId = request.headers.get("X-Org-Id") || auth.org_id;
+      if (!orgId) {
+        return json({ ok: false, error: "org_id required" }, 400);
       }
+      try {
+        const ctx = await assertTenantContext(env.DB, auth.sub, orgId);
+        assertWriteRole(ctx);
 
-      const result = await mintRazorpayPaymentLink({
-        keyId: env.RAZORPAY_KEY_ID,
-        secret: env.RAZORPAY_KEY_SECRET,
-        amountInPaisa: body.amountInPaisa,
-        description: body.description,
-        customer: body.customer,
-        notes: body.notes,
-      });
+        let body: {
+          amountInPaisa?: number;
+          description?: string;
+          customer?: { name?: string; email?: string; contact?: string };
+          invoiceId?: string;
+          projectId?: string;
+        };
+        try {
+          body = (await request.json()) as typeof body;
+        } catch {
+          return json({ ok: false, error: "Invalid JSON body" }, 400);
+        }
 
-      return json(result, result.ok ? 200 : 400);
+        if (
+          typeof body.amountInPaisa !== "number" ||
+          !Number.isFinite(body.amountInPaisa) ||
+          body.amountInPaisa <= 0 ||
+          !body.description?.trim()
+        ) {
+          return json({ ok: false, error: "Positive amountInPaisa and description required" }, 400);
+        }
+
+        const safeNotes: Record<string, string> = { org_id: ctx.orgId };
+        if (body.invoiceId) safeNotes.sitetrack_invoice_id = String(body.invoiceId);
+        if (body.projectId) safeNotes.sitetrack_project_id = String(body.projectId);
+
+        const result = await mintRazorpayPaymentLink({
+          keyId: env.RAZORPAY_KEY_ID,
+          secret: env.RAZORPAY_KEY_SECRET,
+          amountInPaisa: Math.round(body.amountInPaisa),
+          description: body.description.trim(),
+          customer: body.customer,
+          notes: safeNotes,
+        });
+
+        return json(result, result.ok ? 200 : 400);
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
     }
 
     // POST /api/webhooks/razorpay
     if (url.pathname === "/api/webhooks/razorpay" && request.method === "POST") {
+      if (!env.RAZORPAY_WEBHOOK_SECRET) {
+        return json({ ok: false, error: "RAZORPAY_WEBHOOK_SECRET not configured" }, 500);
+      }
       const rawBody = await request.text();
       const signature = request.headers.get("x-razorpay-signature") || "";
       const eventId = request.headers.get("x-razorpay-event-id") || "";
-      const secret = env.RAZORPAY_WEBHOOK_SECRET || env.RAZORPAY_KEY_SECRET || "";
 
-      if (!secret || !(await verifyRazorpaySignature({ rawBody, signature, secret }))) {
+      if (!(await verifyRazorpaySignature({ rawBody, signature, secret: env.RAZORPAY_WEBHOOK_SECRET }))) {
         return json({ ok: false, error: "Invalid signature" }, 401);
       }
 
@@ -530,7 +559,7 @@ export default {
           amountPaise,
           linkId: result.id,
         });
-        return json({ ok: true, linkId: result.id, shortUrl: result.shortUrl });
+        return json({ ok: true, linkId: result.id, shortUrl: result.shortUrl, amountPaise });
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
@@ -539,19 +568,20 @@ export default {
 
     // POST /api/webhooks/resend (ports resend-webhook EF)
     if (url.pathname === "/api/webhooks/resend" && request.method === "POST") {
+      if (!env.RESEND_WEBHOOK_SECRET) {
+        return json({ ok: false, error: "RESEND_WEBHOOK_SECRET not configured" }, 500);
+      }
       try {
         const rawBody = await request.text();
-        if (env.RESEND_WEBHOOK_SECRET) {
-          const valid = await verifySvixSignature({
-            msgId: request.headers.get("svix-id") || "",
-            timestamp: request.headers.get("svix-timestamp") || "",
-            signature: request.headers.get("svix-signature") || "",
-            rawBody,
-            secret: env.RESEND_WEBHOOK_SECRET,
-          });
-          if (!valid) {
-            return json({ ok: false, error: "Invalid webhook signature" }, 401);
-          }
+        const valid = await verifySvixSignature({
+          msgId: request.headers.get("svix-id") || "",
+          timestamp: request.headers.get("svix-timestamp") || "",
+          signature: request.headers.get("svix-signature") || "",
+          rawBody,
+          secret: env.RESEND_WEBHOOK_SECRET,
+        });
+        if (!valid) {
+          return json({ ok: false, error: "Invalid webhook signature" }, 401);
         }
         const body = JSON.parse(rawBody) as {
           type?: string;
@@ -622,6 +652,7 @@ export default {
       }
       try {
         const ctx = await assertTenantContext(env.DB, auth.sub, orgId);
+        assertWriteRole(ctx);
         const projectId = request.headers.get("x-project-id") || url.searchParams.get("project_id");
         if (projectId) {
           await assertProjectOwnerOrg(env.DB, ctx, projectId, "Forbidden: Only the owner organization can upload project files.");
@@ -631,6 +662,9 @@ export default {
         const filename = request.headers.get("x-filename") || `file_${crypto.randomUUID()}`;
         if (/(\.\.|\\|%2f|%2F)/i.test(filename)) {
           return json({ ok: false, error: "invalid filename" }, 400);
+        }
+        if (!isAllowedUploadFile(filename, contentType)) {
+          return json({ ok: false, error: "Unsupported or unsafe file type" }, 415);
         }
         const arrayBuffer = await request.arrayBuffer();
         if (arrayBuffer.byteLength > MAX_UPLOAD_BYTES) {
@@ -669,35 +703,77 @@ export default {
       }
     }
 
-    // GET /api/storage/files/*
-    if (url.pathname.startsWith("/api/storage/files/") && request.method === "GET") {
+    // POST /api/storage/signed-url
+    if (url.pathname === "/api/storage/signed-url" && request.method === "POST") {
       const auth = await authenticateRequest(request);
-      if (!auth) {
-        return json({ ok: false, error: "authentication required" }, 401);
-      }
-      const orgId = request.headers.get("X-Org-Id") || url.searchParams.get("org_id") || auth.org_id;
-      if (!orgId) {
-        return json({ ok: false, error: "org_id required" }, 400);
-      }
+      if (!auth) return json({ ok: false, error: "authentication required" }, 401);
+      const orgId = request.headers.get("X-Org-Id") || auth.org_id;
+      if (!orgId) return json({ ok: false, error: "org_id required" }, 400);
       try {
         const ctx = await assertTenantContext(env.DB, auth.sub, orgId);
-        let key: string;
+        let body: { key?: string; ttlSeconds?: number };
         try {
-          key = decodeURIComponent(url.pathname.replace(/^\/api\/storage\/files\//, ""));
+          body = (await request.json()) as typeof body;
         } catch {
-          return json({ ok: false, error: "Invalid storage key encoding" }, 400);
+          return json({ ok: false, error: "Invalid JSON body" }, 400);
         }
-        await assertStorageReadAccess(env.DB, ctx, key);
-        const file = await getFromR2(env.STORAGE, key);
+        if (!body.key) return json({ ok: false, error: "key required" }, 400);
+        await assertStorageReadAccess(env.DB, ctx, body.key);
+        const ttl = Math.min(Math.max(60, Math.floor(body.ttlSeconds ?? 900)), 3600);
+        const exp = Math.floor(Date.now() / 1000) + ttl;
+        const sig = await signStorageUrlToken(jwtSecret, body.key, ctx.orgId, exp);
+        const signedPath = `/api/storage/files/${encodeURIComponent(body.key)}?org_id=${encodeURIComponent(ctx.orgId)}&exp=${exp}&sig=${sig}`;
+        return json({ ok: true, signedPath, exp });
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
 
+    // GET /api/storage/files/*
+    if (url.pathname.startsWith("/api/storage/files/") && request.method === "GET") {
+      let key: string;
+      try {
+        key = decodeURIComponent(url.pathname.replace(/^\/api\/storage\/files\//, ""));
+      } catch {
+        return json({ ok: false, error: "Invalid storage key encoding" }, 400);
+      }
+
+      const expParam = url.searchParams.get("exp");
+      const sigParam = url.searchParams.get("sig");
+      const orgParam = url.searchParams.get("org_id");
+
+      try {
+        if (expParam && sigParam && orgParam) {
+          const validSig = await verifyStorageUrlToken(jwtSecret, key, orgParam, expParam, sigParam);
+          if (!validSig) return json({ ok: false, error: "Invalid or expired signed URL" }, 401);
+        } else {
+          const auth = await authenticateRequest(request);
+          if (!auth) {
+            return json({ ok: false, error: "authentication required" }, 401);
+          }
+          const orgId = request.headers.get("X-Org-Id") || orgParam || auth.org_id;
+          if (!orgId) {
+            return json({ ok: false, error: "org_id required" }, 400);
+          }
+          const ctx = await assertTenantContext(env.DB, auth.sub, orgId);
+          await assertStorageReadAccess(env.DB, ctx, key);
+        }
+
+        const file = await getFromR2(env.STORAGE, key);
         if (!file) {
           return json({ ok: false, error: "File not found" }, 404);
         }
+
+        const safeInlineTypes = ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"];
+        const baseCt = file.contentType.split(";")[0].trim().toLowerCase();
+        const disposition = safeInlineTypes.includes(baseCt) ? "inline" : "attachment";
 
         return new Response(file.body, {
           headers: {
             "Content-Type": file.contentType,
             "Content-Length": String(file.size),
+            "Content-Disposition": disposition,
             "Cache-Control": "private, max-age=3600",
             "X-Content-Type-Options": "nosniff",
             "Access-Control-Allow-Origin": "*",
@@ -721,7 +797,13 @@ export default {
       }
       try {
         const ctx = await assertTenantContext(env.DB, auth.sub, orgId);
-        const key = decodeURIComponent(url.pathname.replace(/^\/api\/storage\/files\//, ""));
+        assertWriteRole(ctx);
+        let key: string;
+        try {
+          key = decodeURIComponent(url.pathname.replace(/^\/api\/storage\/files\//, ""));
+        } catch {
+          return json({ ok: false, error: "Invalid storage key encoding" }, 400);
+        }
         await assertStorageDeleteAccess(env.DB, ctx, key);
         await deleteFromR2(env.STORAGE, key);
         return json({ ok: true, deleted: key });
@@ -744,6 +826,12 @@ export default {
       }
       try {
         const ctx = await assertTenantContext(env.DB, auth.sub, orgId);
+        const allowViewerWrite =
+          request.method === "POST" &&
+          /^\/api\/projects\/[^/]+\/access-requests$/.test(url.pathname);
+        if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS" && !allowViewerWrite) {
+          assertWriteRole(ctx);
+        }
         return { ctx };
       } catch (err) {
         if (err instanceof TenantSecurityError) {
@@ -2082,23 +2170,27 @@ export default {
     ).all<{ id: string; type: string; org_id: string | null; project_id: string | null; payload: string }>();
 
     for (const row of pending.results || []) {
-      if (env.NOTIFICATION_QUEUE && row.payload) {
-        try {
-          const parsed = JSON.parse(row.payload) as Record<string, unknown>;
-          if (parsed.userId || parsed.to) {
-            await env.NOTIFICATION_QUEUE.send({
-              ...parsed,
-              orgId: row.org_id || undefined,
-              projectId: row.project_id || undefined,
-            });
-          }
-        } catch (err) {
-          console.warn("[Cron Trigger] Failed to enqueue outbox row", { id: row.id, err: String(err) });
-        }
+      if (!env.NOTIFICATION_QUEUE || !row.payload) {
+        console.warn("[Cron Trigger] Skipping outbox row: queue binding or payload missing", { id: row.id });
+        continue;
       }
-      await env.DB.prepare(`UPDATE event_outbox SET status = 'delivered', delivered_at = datetime('now') WHERE id = ?`)
-        .bind(row.id)
-        .run();
+      try {
+        const parsed = JSON.parse(row.payload) as Record<string, unknown>;
+        if (!parsed.userId && !parsed.to) {
+          console.warn("[Cron Trigger] Skipping outbox row without target recipient", { id: row.id, type: row.type });
+          continue;
+        }
+        await env.NOTIFICATION_QUEUE.send({
+          ...parsed,
+          orgId: row.org_id || undefined,
+          projectId: row.project_id || undefined,
+        });
+        await env.DB.prepare(`UPDATE event_outbox SET status = 'delivered', delivered_at = datetime('now') WHERE id = ?`)
+          .bind(row.id)
+          .run();
+      } catch (err) {
+        console.warn("[Cron Trigger] Failed to enqueue outbox row", { id: row.id, err: String(err) });
+      }
     }
 
     await new OrgAdminRepository(env.DB).refreshDailyUsageRollup();

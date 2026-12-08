@@ -202,13 +202,14 @@ export function toAppAuthSession(
     preferredOrgId && orgs.some((o) => o.orgId === preferredOrgId)
       ? preferredOrgId
       : (orgs[0]?.orgId ?? null);
-  const firstRole = organizations[0]?.role;
+  const activeRawOrg = organizations.find((o) => o.id === activeOrgId) ?? organizations[0];
+  const activeRole = activeRawOrg?.role;
   const identityRole: IdentityRole = isStaff
     ? "superadmin"
-    : orgs.some((o) => o.isAdmin)
+    : activeRawOrg?.is_admin
       ? "orgadmin"
-      : isIdentityRole(firstRole)
-        ? firstRole
+      : isIdentityRole(activeRole)
+        ? activeRole
         : "pm";
 
   return {
@@ -231,13 +232,20 @@ export function toAppAuthSession(
 }
 
 export const cloudflareStorage = {
-  async upload(file: File | Blob, folder = "uploads", filename?: string): Promise<{ ok: boolean; key?: string; url?: string; error?: string }> {
+  async upload(
+    file: File | Blob,
+    folder = "uploads",
+    filename?: string,
+    opts?: { projectId?: string; orgId?: string }
+  ): Promise<{ ok: boolean; key?: string; url?: string; error?: string }> {
     const token = cloudflareAuth.getToken();
     const headers: Record<string, string> = {
       "Content-Type": file.type || "application/octet-stream",
       "x-folder": folder,
     };
     if (filename) headers["x-filename"] = filename;
+    if (opts?.projectId) headers["x-project-id"] = opts.projectId;
+    if (opts?.orgId) headers["X-Org-Id"] = opts.orgId;
     if (token) headers["Authorization"] = `Bearer ${token}`;
 
     try {
@@ -251,6 +259,17 @@ export const cloudflareStorage = {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
+  },
+
+  async getSignedFileUrl(key: string, orgId?: string): Promise<string | null> {
+    const res = await cfRequest<{ signedPath: string }>("/storage/signed-url", {
+      method: "POST",
+      orgId,
+      body: { key },
+    });
+    if (!res.ok || !res.data?.signedPath) return null;
+    const baseWithoutApi = API_BASE.replace(/\/api$/, "");
+    return `${baseWithoutApi}${res.data.signedPath}`;
   },
 
   getFileUrl(key: string): string {
@@ -430,9 +449,23 @@ export const cloudflareApi = {
   removeOrgMember: (orgId: string, profileId: string) =>
     cfRequest<{ removed: string }>(`/orgs/${orgId}/members/${profileId}`, { method: "DELETE", orgId }),
   mintPlanPaymentLink: (input: { plan: "basic" | "pro" | "business"; period?: "monthly" | "annual" }, orgId?: string) =>
-    cfRequest<{ linkId: string; shortUrl: string }>("/payments/razorpay-plan-link", { method: "POST", orgId, body: input }),
-  submitSignupRequest: (input: { firmName: string; contactName: string; email: string; phone?: string; plan?: string; message?: string }) =>
-    cfRequest<{ id: string }>("/public/signup-requests", { method: "POST", body: input }),
+    cfRequest<{ linkId: string; shortUrl: string; amountPaise?: number }>("/payments/razorpay-plan-link", { method: "POST", orgId, body: input }),
+  submitSignupRequest: async (input: { firmName: string; contactName: string; email: string; phone?: string; plan?: string; message?: string }): Promise<{ ok: boolean; data?: { id: string }; error?: string }> => {
+    try {
+      const res = await fetch(`${API_BASE}/public/signup-requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const data = await res.json() as { ok?: boolean; id?: string; error?: string };
+      if (!res.ok || data.ok === false || !data.id) {
+        return { ok: false, error: data.error || `Request failed (${res.status})` };
+      }
+      return { ok: true, data: { id: data.id } };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  },
 
   listRfis: (projectId: string, orgId?: string) =>
     cfRequest<{ rfis: unknown[] }>(`/projects/${projectId}/rfi`, { orgId }),
