@@ -69,12 +69,27 @@ function UtilizationInner(): JSX.Element {
     {
       key: "name", header: "Project", className: "flex-1 min-w-0",
       render: r => (
-        <div className="cursor-pointer hover:bg-elevated rounded p-1 -m-1 transition" onClick={() => {
-          setSelectedProjectId(selectedProjectId === r.projectId ? null : r.projectId);
-          if (selectedProjectId !== r.projectId) {
-            reloadPhase(r.projectId);
-          }
-        }}>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={selectedProjectId === r.projectId}
+          className="cursor-pointer hover:bg-elevated rounded p-1 -m-1 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--st-accent)]"
+          onClick={() => {
+            setSelectedProjectId(selectedProjectId === r.projectId ? null : r.projectId);
+            if (selectedProjectId !== r.projectId) {
+              reloadPhase(r.projectId);
+            }
+          }}
+          onKeyDown={e => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setSelectedProjectId(selectedProjectId === r.projectId ? null : r.projectId);
+              if (selectedProjectId !== r.projectId) {
+                reloadPhase(r.projectId);
+              }
+            }
+          }}
+        >
           <div className="font-display font-semibold text-fg-primary tracking-editorial text-sm">{r.name}</div>
           <div className="text-[11px] text-fg-secondary capitalize">{r.type}</div>
           <div className="text-[10px] text-fg-tertiary mt-0.5">Click to drill down by phase</div>

@@ -288,6 +288,23 @@ const asRa = oneOf<RaBillStatus>(["submitted", "approved", "paid", "rejected"], 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listRaBills(client: any, projectId: string): Promise<Result<RaBill[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.listRaBills(projectId);
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load RA bills" };
+      return ok(((cf.data.raBills ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        no: String(r.no ?? ""),
+        subcontractor: r.subcontractor == null ? null : String(r.subcontractor),
+        scope: r.scope == null ? null : String(r.scope),
+        billAmount: Number(r.bill_amount ?? 0),
+        retentionPct: Number(r.retention_pct ?? 0),
+        paidAmount: Number(r.paid_amount ?? 0),
+        status: asRa(r.status),
+        billDate: r.bill_date == null ? null : String(r.bill_date),
+        retentionReleased: Boolean(r.retention_released),
+        retentionReleasedAt: r.retention_released_at == null ? null : String(r.retention_released_at),
+      })));
+    }
     const { data, error } = await client.from("ra_bills").select("id, no, subcontractor, scope, bill_amount, retention_pct, paid_amount, status, bill_date, retention_released, retention_released_at").eq("project_id", projectId).order("bill_date", { ascending: false });
     if (error) return dbe(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({ id: String(r.id), no: String(r.no ?? ""), subcontractor: r.subcontractor == null ? null : String(r.subcontractor), scope: r.scope == null ? null : String(r.scope), billAmount: Number(r.bill_amount ?? 0), retentionPct: Number(r.retention_pct ?? 0), paidAmount: Number(r.paid_amount ?? 0), status: asRa(r.status), billDate: r.bill_date == null ? null : String(r.bill_date), retentionReleased: Boolean(r.retention_released), retentionReleasedAt: r.retention_released_at == null ? null : String(r.retention_released_at) })));
@@ -296,6 +313,17 @@ export async function listRaBills(client: any, projectId: string): Promise<Resul
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createRaBill(client: any, input: { projectId: string; no: string; subcontractor?: string; scope?: string; billAmount: number; retentionPct?: number; mbIds?: string[] }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.createRaBill(input.projectId, {
+        no: input.no,
+        subcontractor: input.subcontractor,
+        scope: input.scope,
+        billAmount: input.billAmount,
+        retentionPct: input.retentionPct,
+      });
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create RA bill" };
+      return ok({ id: String(cf.data.id) });
+    }
     const { data, error } = await client.from("ra_bills").insert({ project_id: input.projectId, no: input.no, subcontractor: input.subcontractor || null, scope: input.scope || null, bill_amount: input.billAmount, retention_pct: input.retentionPct ?? 5 }).select("id").single();
     if (error) return dbe(error);
     const id = String(data.id);
@@ -310,7 +338,19 @@ export async function createRaBill(client: any, input: { projectId: string; no: 
 /** Net payable after retention = bill_amount * (1 - retention_pct/100). */
 export function raNetPayable(b: { billAmount: number; retentionPct: number }): number { return Math.round(b.billAmount * (1 - (b.retentionPct || 0) / 100)); }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const setRaBillStatus = (client: any, id: string, status: RaBillStatus, paidAmount?: number) => upd(client, "ra_bills", id, { status, ...(paidAmount != null ? { paid_amount: paidAmount } : {}) });
+export async function setRaBillStatus(client: any, id: string, status: RaBillStatus, paidAmount?: number, projectId?: string): Promise<Result<{ ok: true }>> {
+  try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.updateRaBillStatus(projectId ?? "", id, {
+        status,
+        ...(paidAmount != null ? { paidAmount } : {}),
+      });
+      if (!cf.ok) return { ok: false, error: cf.error || "Failed to update RA bill status" };
+      return ok({ ok: true });
+    }
+    return upd(client, "ra_bills", id, { status, ...(paidAmount != null ? { paid_amount: paidAmount } : {}) });
+  } catch (e) { return er(e); }
+}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const deleteRaBill = (client: any, id: string) => del(client, "ra_bills", id);
 
@@ -323,6 +363,23 @@ const nameOf = (v: unknown): string | null => (v as { name?: unknown } | null)?.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listLedger(client: any, projectId: string): Promise<Result<LedgerTxn[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.listInventoryTransactions(projectId);
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load inventory ledger" };
+      return ok(((cf.data.transactions ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        txnDate: String(r.txn_date ?? ""),
+        material: String(r.material ?? ""),
+        unit: r.unit == null ? null : String(r.unit),
+        qty: Number(r.qty ?? 0),
+        direction: asDir(r.direction),
+        source: r.source == null ? null : String(r.source),
+        refNo: r.ref_no == null ? null : String(r.ref_no),
+        issuedTo: r.issued_to == null ? null : String(r.issued_to),
+        notes: r.notes == null ? null : String(r.notes),
+        recordedByName: r.recorded_by_name == null ? nameOf(r.recorded_by) : String(r.recorded_by_name),
+      })));
+    }
     const { data, error } = await client.from("inventory_transactions").select("id, txn_date, material, unit, qty, direction, source, ref_no, issued_to, notes, recorded_by:recorded_by(name)").eq("project_id", projectId).order("txn_date", { ascending: false });
     if (error) return dbe(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({ id: String(r.id), txnDate: String(r.txn_date ?? ""), material: String(r.material ?? ""), unit: r.unit == null ? null : String(r.unit), qty: Number(r.qty ?? 0), direction: asDir(r.direction), source: r.source == null ? null : String(r.source), refNo: r.ref_no == null ? null : String(r.ref_no), issuedTo: r.issued_to == null ? null : String(r.issued_to), notes: r.notes == null ? null : String(r.notes), recordedByName: nameOf(r.recorded_by) })));
@@ -331,6 +388,19 @@ export async function listLedger(client: any, projectId: string): Promise<Result
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createLedgerTxn(client: any, input: { projectId: string; material: string; unit?: string; qty: number; direction: LedgerDirection; source?: string; refNo?: string; issuedTo?: string | null; notes?: string | null; recordedBy: string }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.recordInventoryTransaction(input.projectId, {
+        material: input.material,
+        unit: input.unit,
+        qty: input.qty,
+        direction: input.direction,
+        source: input.source,
+        refNo: input.refNo,
+        notes: input.notes ?? undefined,
+      });
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to record inventory transaction" };
+      return ok({ id: String(cf.data.id) });
+    }
     const { data, error } = await client.from("inventory_transactions").insert({ project_id: input.projectId, material: input.material, unit: input.unit || null, qty: input.qty, direction: input.direction, source: input.source || null, ref_no: input.refNo || null, issued_to: input.issuedTo || null, notes: input.notes || null, recorded_by: input.recordedBy }).select("id").single();
     if (error) return dbe(error); return ok({ id: String(data.id) });
   } catch (e) { return er(e); }

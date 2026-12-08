@@ -113,7 +113,7 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
           ))}
         </div> : !overview ? <div className="text-sm text-fg-secondary">{t("billing.noData")}</div> : (
         <>
-          {/* â”€â”€ Plan card â”€â”€ */}
+          {/* ── Plan card ── */}
           <Card padding="lg" title={<div>
             <div className="text-xs text-fg-tertiary uppercase tracking-wider">{t("billing.currentPlan")}</div>
             <div className="text-xl font-display font-bold text-fg-primary">{PLAN_LABEL[overview.plan] ?? overview.plan}</div>
@@ -134,7 +134,7 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
             )}
           </Card>
 
-          {/* â”€â”€ Usage meters (users + projects) â”€â”€ */}
+          {/* ── Usage meters (users + projects) ── */}
           {quota && (
             <div className="grid gap-4 md:grid-cols-2">
               <QuotaMeter resource="users" rollup={quota} />
@@ -142,7 +142,7 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
             </div>
           )}
 
-          {/* â”€â”€ Subscription details â”€â”€ */}
+          {/* ── Subscription details ── */}
           <Card padding="lg" title={<div className="text-xs text-fg-tertiary uppercase tracking-wider">{t("billing.subscription")}</div>} action={<div className="flex items-center gap-2">
             {sub && ["active", "trial"].includes(sub.status) && (
               <Button size="sm" variant="ghost" onClick={() => { setAction({ kind: "cancel" }); setActionResult(null); }}>
@@ -175,7 +175,7 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
             ) : <div className="text-sm text-fg-secondary">{t("billing.noSub", { plan: PLAN_LABEL[overview.plan] ?? overview.plan })}</div>}
           </Card>
 
-          {/* â”€â”€ Cancel confirmation modal â”€â”€ */}
+          {/* ── Cancel confirmation modal ── */}
           <Modal open={!!action} onClose={() => { setAction(null); setActionResult(null); }} size="sm" title="Cancel subscription" footer={
             <div className="flex gap-2 flex-wrap">
               {actionResult?.ok ? (
@@ -197,12 +197,12 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
             </div>
           </Modal>
 
-          {/* â”€â”€ Billing history â”€â”€ */}
+          {/* ── Billing history ── */}
           <Card padding="lg" title={<div className="text-xs text-fg-tertiary uppercase tracking-wider">{t("billing.billingHistory")}</div>}>
           <DataTable dense columns={BILLING_COLUMNS} rows={billing?.billingHistory ?? []} rowKey={r => r.id} emptyMessage={t("billing.noHistory")} />
           </Card>
 
-          {/* â”€â”€ Request upgrade card â”€â”€ */}
+          {/* ── Request upgrade card ── */}
           <PayUpgradeCard orgId={orgId} currentPlan={overview.plan} />
           <RequestUpgradeCard orgId={orgId} currentPlan={overview.plan} />
         </>

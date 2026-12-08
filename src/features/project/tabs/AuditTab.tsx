@@ -101,9 +101,17 @@ function ResultsPanel({ checklistId, canManage }: { checklistId: string; canMana
               {r.note && <div className="text-[11px] text-fg-tertiary truncate">{r.note}</div>}
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
-              <span className="cursor-pointer" onClick={() => canManage && void toggle(r)}>
+              {canManage ? (
+                <button
+                  type="button"
+                  className="cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--st-accent)]"
+                  onClick={() => void toggle(r)}
+                >
+                  <Badge tone={VERDICT_TONE[r.result as ResultVerdict]}>{t(`audit.verdict.${r.result}`)}</Badge>
+                </button>
+              ) : (
                 <Badge tone={VERDICT_TONE[r.result as ResultVerdict]}>{t(`audit.verdict.${r.result}`)}</Badge>
-              </span>
+              )}
               {canManage && (
                 <Button size="sm" variant="ghost" onClick={() => void remove(r.id)}>{t("audit.delete")}</Button>
               )}

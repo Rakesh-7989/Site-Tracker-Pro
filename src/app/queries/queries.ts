@@ -156,6 +156,18 @@ export async function createProject(
   },
 ): Promise<QueryResult<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.createProject(
+        {
+          name: input.name,
+          type: input.type,
+          ...(input.budget != null ? { budget: Math.max(0, Math.round(input.budget)) } : {}),
+        },
+        input.orgId,
+      );
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create project" };
+      return { ok: true, data: { id: String(cf.data.id) } };
+    }
     const { data, error } = await client
       .from("projects")
       .insert({
@@ -187,6 +199,33 @@ export async function createProject(
  */
 export async function getProject(client: TypedSupabaseClient, projectId: string): Promise<QueryResult<ProjectDetail>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.getProject(projectId);
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Project not found or not accessible." };
+      if (!cf.data.project) return { ok: false, error: "Project not found or not accessible." };
+      const r = cf.data.project as Record<string, unknown>;
+      return {
+        ok: true,
+        data: {
+          id: String(r.id),
+          name: String(r.name ?? "Untitled"),
+          type: (r.type as ProjectType) ?? "construction",
+          status: r.status == null ? null : String(r.status),
+          location: r.location == null ? null : String(r.location),
+          orgId: String(r.org_id ?? ""),
+          startedAt: r.start_date == null ? null : String(r.start_date),
+          completedAt: null,
+          archivedAt: r.archived_at == null ? null : String(r.archived_at),
+          industrySubtype: r.industry_subtype == null ? null : (r.industry_subtype as ConstructionIndustry),
+          progress: Number(r.progress ?? 0),
+          budget: r.budget == null ? null : Number(r.budget),
+          startDate: r.start_date == null ? null : String(r.start_date),
+          expectedEndDate: r.expected_end_date == null ? null : String(r.expected_end_date),
+          clientName: r.client_name == null ? null : String(r.client_name),
+          description: r.description == null ? null : String(r.description),
+        },
+      };
+    }
     const { data, error } = await client
       .from("projects")
       .select("id, name, type, status, location, org_id, start_date, industry_subtype, archived_at, progress, budget, expected_end_date, client_name, description")

@@ -25,12 +25,14 @@ export function ChangePasswordView(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
+  const isUnauthenticated = authStatus === "signed-out" || (authStatus === "ready" && !session);
+
   useEffect(() => {
-    // If the session load finished and there's no session, bail to login.
-    if (authStatus === "ready" && !session) {
+    // If the session load finished and there's no session (or signed out), bail to login.
+    if (isUnauthenticated) {
       navigate("/login", { replace: true });
     }
-  }, [authStatus, session, navigate]);
+  }, [isUnauthenticated, navigate]);
 
   const submit = async () => {
     setError(null);
@@ -55,7 +57,7 @@ export function ChangePasswordView(): JSX.Element {
   };
 
   // No session → bounce to login (guarded above, but cover the render path too).
-  if (authStatus === "ready" && !session) return <Navigate to="/login" replace />;
+  if (isUnauthenticated) return <Navigate to="/login" replace />;
 
   if (done) {
     return (
