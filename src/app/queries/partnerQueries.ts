@@ -2,6 +2,7 @@
 // Typed against the live schema via TypedSupabaseClient.
 
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type PartnerScope = "viewer" | "contributor" | "manager";
 export type PartnerStatus = "invited" | "active" | "revoked";
@@ -59,6 +60,30 @@ function mapPartner(r: PpoRow): ProjectPartner {
   };
 }
 
+const partnerProjectMap = new Map<string, string>();
+
+function mapCfPartner(raw: unknown, fallbackProjectId?: string): ProjectPartner {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const id = String(r.id ?? "");
+  const projectId = String(r.projectId ?? r.project_id ?? fallbackProjectId ?? "");
+  if (id && projectId) partnerProjectMap.set(id, projectId);
+  const rawOrgId = r.orgId ?? r.org_id;
+  const rawOrgName = r.orgName ?? r.org_name_snapshot ?? r.org_name;
+  const rawInviteCode = r.inviteCode ?? r.invite_code;
+  const rawAcceptedAt = r.acceptedAt ?? r.accepted_at;
+  return {
+    id,
+    projectId,
+    orgId: rawOrgId == null ? null : String(rawOrgId),
+    orgName: rawOrgName == null ? null : String(rawOrgName),
+    scope: asScope(r.scope),
+    status: asStatus(r.status),
+    inviteCode: rawInviteCode == null ? null : String(rawInviteCode),
+    invitedAt: String(r.invitedAt ?? r.invited_at ?? ""),
+    acceptedAt: rawAcceptedAt == null ? null : String(rawAcceptedAt),
+  };
+}
+
 /** Pure: a fresh invite code (deterministic shape for tests). */
 export function newInviteCode(random: () => string = () => crypto.randomUUID()): string {
   return `st-${random().replace(/-/g, "").slice(0, 20)}`;
@@ -66,6 +91,11 @@ export function newInviteCode(random: () => string = () => crypto.randomUUID()):
 
 /** Host view: every partner-org link on a project. */
 export async function listProjectPartners(client: TypedSupabaseClient, projectId: string): Promise<ProjectPartner[]> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.listProjectPartners(projectId);
+    if (!res.ok) throw new Error(res.error || "Failed to load project partners");
+    return (res.data?.partners ?? []).map(p => mapCfPartner(p, projectId));
+  }
   const { data, error } = await client
     .from("project_partner_orgs")
     .select("id, project_id, org_id, org_name_snapshot, scope, status, invite_code, invited_at, accepted_at")
@@ -87,6 +117,13 @@ export async function invitePartnerOrg(
   client: TypedSupabaseClient,
   input: { projectId: string; scope: PartnerScope; invitedBy?: string | null },
 ): Promise<InvitePartnerResult> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.invitePartnerOrg(input.projectId, input.scope);
+    if (!res.ok || !res.data?.partner) {
+      return { ok: false, error: res.error || "Failed to invite partner" };
+    }
+    return { ok: true, partner: mapCfPartner(res.data.partner, input.projectId) };
+  }
   const code = newInviteCode();
   const { data, error } = await client
     .from("project_partner_orgs")
@@ -109,7 +146,13 @@ export async function setPartnerScope(
   client: TypedSupabaseClient,
   partnerId: string,
   scope: PartnerScope,
+  projectId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
+  if (isCloudflareBackendEnabled()) {
+    const resolvedProjectId = projectId ?? partnerProjectMap.get(partnerId) ?? "_";
+    const res = await cloudflareApi.updatePartnerScope(resolvedProjectId, partnerId, scope);
+    return res.ok ? { ok: true } : { ok: false, error: res.error || "Failed to update partner scope" };
+  }
   const { error } = await client
     .from("project_partner_orgs")
     .update({ scope })
@@ -121,7 +164,14 @@ export async function setPartnerScope(
 export async function revokePartnerOrg(
   client: TypedSupabaseClient,
   partnerId: string,
+  projectId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
+  if (isCloudflareBackendEnabled()) {
+    const resolvedProjectId = projectId ?? partnerProjectMap.get(partnerId) ?? "_";
+    const res = await cloudflareApi.revokePartnerOrg(resolvedProjectId, partnerId);
+    if (res.ok) partnerProjectMap.delete(partnerId);
+    return res.ok ? { ok: true } : { ok: false, error: res.error || "Failed to revoke partner" };
+  }
   const { error } = await client.from("project_partner_orgs").delete().eq("id", partnerId);
   return error ? { ok: false, error: String(error.message ?? error) } : { ok: true };
 }
@@ -137,6 +187,19 @@ export async function acceptProjectPartnerInvite(
   code: string,
   orgId?: string | null,
 ): Promise<AcceptInviteResult> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.acceptPartnerInvite(code, orgId ?? undefined);
+    if (!res.ok || !res.data) {
+      return { ok: false, error: res.error || "Invalid or already-used invite code." };
+    }
+    const extra = res.data as Record<string, unknown>;
+    return {
+      ok: true,
+      projectId: String(res.data.projectId),
+      orgId: String(extra.orgId ?? extra.org_id ?? orgId ?? ""),
+      projectName: String(extra.projectName ?? extra.project_name ?? ""),
+    };
+  }
   const { data, error } = await client.rpc("accept_project_partner_invite", {
     p_code: code,
     ...(orgId ? { p_org_id: orgId } : {}),
@@ -156,6 +219,22 @@ export async function acceptProjectPartnerInvite(
  * Two queries instead of an embed — the generated Relationships map is empty,
  * so typed embed resolution can't see ppo→projects. */
 export async function listSharedPartnerProjects(client: TypedSupabaseClient): Promise<SharedPartnerProject[]> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.listSharedProjects();
+    if (!res.ok) throw new Error(res.error || "Failed to load shared projects");
+    return (res.data?.projects ?? []).map(raw => {
+      const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+      const rawHost = r.hostOrgName ?? r.host_org_name ?? r.org_name_snapshot;
+      const rawAccepted = r.acceptedAt ?? r.accepted_at;
+      return {
+        projectId: String(r.projectId ?? r.project_id ?? r.id ?? ""),
+        projectName: String(r.projectName ?? r.project_name ?? r.name ?? "Shared project"),
+        hostOrgName: rawHost == null ? null : String(rawHost),
+        scope: asScope(r.scope),
+        acceptedAt: rawAccepted == null ? null : String(rawAccepted),
+      };
+    });
+  }
   const { data, error } = await client
     .from("project_partner_orgs")
     .select("project_id, scope, status, accepted_at, org_name_snapshot")

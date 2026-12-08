@@ -42,6 +42,7 @@ import {
   type ChangeOrderStatus,
   type CorrectivePriority,
   type CorrectiveStatus,
+  type PartnerScope,
   type RaBillStatus,
   type RfiStatus,
   type ShiftName,
@@ -1258,6 +1259,35 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/projects/shared" && request.method === "GET") {
+      const resolved = await requireTenantContext();
+      if ("errorResponse" in resolved) return resolved.errorResponse;
+      try {
+        const sc8 = new Phase8SiteControlsRepository(env.DB);
+        return json({ ok: true, projects: await sc8.listSharedProjects(resolved.ctx) });
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/partners/accept" && request.method === "POST") {
+      const resolved = await requireTenantContext();
+      if ("errorResponse" in resolved) return resolved.errorResponse;
+      const body = await parseJsonBody<{ inviteCode?: string }>(request);
+      if (!body?.inviteCode?.trim()) {
+        return json({ ok: false, error: "inviteCode required" }, 400);
+      }
+      try {
+        const sc8 = new Phase8SiteControlsRepository(env.DB);
+        const accepted = await sc8.acceptPartnerInvite(resolved.ctx, body.inviteCode);
+        return json({ ok: true, ...accepted });
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
     // Project-scoped routes: /api/projects/:projectId[/subresource[/id]]
     const projectMatch = url.pathname.match(/^\/api\/projects\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?$/);
     if (projectMatch) {
@@ -1902,7 +1932,7 @@ export default {
       /^\/api\/access-requests\/[^/]+\/(approve|reject)$/.test(url.pathname) ||
       url.pathname === "/api/dpr" ||
       /^\/api\/dpr\/[^/]+(\/delivery-log)?$/.test(url.pathname) ||
-      /^\/api\/projects\/[^/]+\/(rfi|change-orders|ra-bills|corrective-actions|shifts|issues|time-entries|deliverables|members|access-requests)(\/|$)/.test(url.pathname)
+      /^\/api\/projects\/[^/]+\/(rfi|change-orders|ra-bills|corrective-actions|shifts|issues|time-entries|deliverables|members|access-requests|partners)(\/|$)/.test(url.pathname)
     ) {
       const tenant = await requireTenantContext();
       if ("errorResponse" in tenant) return tenant.errorResponse;
@@ -2190,6 +2220,39 @@ export default {
             const id = `par_${crypto.randomUUID()}`;
             await sc8.requestProjectAccess(ctx, projectId, id);
             return json({ ok: true, id }, 201);
+          }
+        }
+
+        const partnerMatch = url.pathname.match(/^\/api\/projects\/([^/]+)\/partners(?:\/([^/]+))?$/);
+        if (partnerMatch) {
+          const [, projectId, partnerId] = partnerMatch;
+          if (!partnerId && request.method === "GET") {
+            return json({ ok: true, partners: await sc8.listProjectPartners(ctx, projectId) });
+          }
+          if (!partnerId && request.method === "POST") {
+            const body = await parseJsonBody<{ scope?: PartnerScope; inviteCode?: string }>(request);
+            const scope: PartnerScope =
+              body?.scope === "contributor" || body?.scope === "manager" ? body.scope : "viewer";
+            const inviteCode =
+              body?.inviteCode?.trim() || crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
+            const created = await sc8.invitePartnerOrg(ctx, projectId, {
+              id: `ppo_${crypto.randomUUID()}`,
+              scope,
+              inviteCode,
+            });
+            return json({ ok: true, ...created }, 201);
+          }
+          if (partnerId && request.method === "PATCH") {
+            const body = await parseJsonBody<{ scope?: PartnerScope }>(request);
+            if (body?.scope !== "viewer" && body?.scope !== "contributor" && body?.scope !== "manager") {
+              return json({ ok: false, error: "valid scope (viewer, contributor, manager) required" }, 400);
+            }
+            const updated = await sc8.updatePartnerScope(ctx, projectId, partnerId, body.scope);
+            return json({ ok: true, updated });
+          }
+          if (partnerId && request.method === "DELETE") {
+            const revoked = await sc8.revokePartnerOrg(ctx, projectId, partnerId);
+            return json({ ok: true, revoked });
           }
         }
 

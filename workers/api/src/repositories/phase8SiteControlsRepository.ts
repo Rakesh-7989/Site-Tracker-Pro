@@ -16,6 +16,7 @@ export type RaBillStatus = "submitted" | "approved" | "paid" | "rejected";
 export type CorrectivePriority = "low" | "medium" | "high" | "critical";
 export type CorrectiveStatus = "open" | "in_progress" | "resolved" | "verified";
 export type ShiftName = "day" | "night" | "general" | "special";
+export type PartnerScope = "viewer" | "contributor" | "manager";
 
 export class Phase8SiteControlsRepository {
   constructor(private db: D1Database) {}
@@ -727,6 +728,167 @@ export class Phase8SiteControlsRepository {
          ORDER BY l.created_at ASC`
       )
       .bind(dprMessageId, ctx.orgId)
+      .all();
+    return results || [];
+  }
+
+  // ── CROSS-ORG PARTNER COLLABORATION ────────────────────────────────────────
+
+  async listProjectPartners(ctx: SecurityContext, projectId: string) {
+    await assertProjectOwnerOrg(
+      this.db,
+      ctx,
+      projectId,
+      "Forbidden: Only the owner organization can view project partners."
+    );
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, project_id, org_id, org_name_snapshot, scope, status, invite_code, invited_at, accepted_at
+         FROM project_partner_orgs
+         WHERE project_id = ?
+         ORDER BY invited_at DESC`
+      )
+      .bind(projectId)
+      .all();
+    return results || [];
+  }
+
+  async invitePartnerOrg(
+    ctx: SecurityContext,
+    projectId: string,
+    input: { id: string; scope: PartnerScope; inviteCode: string }
+  ) {
+    this.assertProjectManagerRole(ctx);
+    await assertProjectOwnerOrg(
+      this.db,
+      ctx,
+      projectId,
+      "Forbidden: Only the owner organization can invite partner organizations."
+    );
+    await this.db
+      .prepare(
+        `INSERT INTO project_partner_orgs (id, project_id, scope, status, invite_code, invited_by, invited_at)
+         VALUES (?, ?, ?, 'invited', ?, ?, datetime('now'))`
+      )
+      .bind(input.id, projectId, input.scope, input.inviteCode, ctx.userId)
+      .run();
+    return { id: input.id, inviteCode: input.inviteCode, scope: input.scope, status: "invited" as const };
+  }
+
+  async updatePartnerScope(
+    ctx: SecurityContext,
+    projectId: string,
+    partnerId: string,
+    scope: PartnerScope
+  ): Promise<boolean> {
+    this.assertProjectManagerRole(ctx);
+    await assertProjectOwnerOrg(
+      this.db,
+      ctx,
+      projectId,
+      "Forbidden: Only the owner organization can update partner scopes."
+    );
+    const res = await this.db
+      .prepare(
+        `UPDATE project_partner_orgs
+         SET scope = ?
+         WHERE id = ? AND project_id = ? AND status != 'revoked'`
+      )
+      .bind(scope, partnerId, projectId)
+      .run();
+    return (res.meta?.changes ?? 0) > 0;
+  }
+
+  async revokePartnerOrg(ctx: SecurityContext, projectId: string, partnerId: string): Promise<boolean> {
+    this.assertProjectManagerRole(ctx);
+    await assertProjectOwnerOrg(
+      this.db,
+      ctx,
+      projectId,
+      "Forbidden: Only the owner organization can revoke partner organizations."
+    );
+    const res = await this.db
+      .prepare(
+        `UPDATE project_partner_orgs
+         SET status = 'revoked', revoked_at = datetime('now')
+         WHERE id = ? AND project_id = ? AND status != 'revoked'`
+      )
+      .bind(partnerId, projectId)
+      .run();
+    return (res.meta?.changes ?? 0) > 0;
+  }
+
+  async acceptPartnerInvite(ctx: SecurityContext, inviteCode: string) {
+    if (!ctx.isAdmin) {
+      throw new TenantSecurityError("Forbidden: Organization admin role required to accept partner invites.");
+    }
+    const invite = await this.db
+      .prepare(
+        `SELECT id, project_id, scope
+         FROM project_partner_orgs
+         WHERE invite_code = ? AND status = 'invited'`
+      )
+      .bind(inviteCode.trim())
+      .first<{ id: string; project_id: string; scope: PartnerScope }>();
+    if (!invite) {
+      throw new TenantSecurityError("Forbidden: Invite code is invalid, already used, or revoked.");
+    }
+
+    const org = await this.db
+      .prepare(`SELECT name FROM organizations WHERE id = ?`)
+      .bind(ctx.orgId)
+      .first<{ name: string }>();
+    const orgName = org?.name ?? null;
+
+    const updatePartnerStmt = this.db
+      .prepare(
+        `UPDATE project_partner_orgs
+         SET org_id = ?, org_name_snapshot = ?, status = 'active', accepted_at = datetime('now')
+         WHERE id = ? AND status = 'invited'`
+      )
+      .bind(ctx.orgId, orgName, invite.id);
+
+    const insertMemberStmt = this.db
+      .prepare(
+        `INSERT INTO project_partner_members (project_id, org_id, profile_id, role, added_by)
+         VALUES (?, ?, ?, 'partner_viewer', ?)
+         ON CONFLICT(project_id, org_id, profile_id) DO NOTHING`
+      )
+      .bind(invite.project_id, ctx.orgId, ctx.userId, ctx.userId);
+
+    const batchRes = await this.db.batch([updatePartnerStmt, insertMemberStmt]);
+    if ((batchRes[0]?.meta?.changes ?? 0) === 0) {
+      throw new TenantSecurityError("Forbidden: Invite code is no longer available.");
+    }
+
+    return {
+      partnerId: invite.id,
+      projectId: invite.project_id,
+      orgId: ctx.orgId,
+      scope: invite.scope,
+    };
+  }
+
+  async listSharedProjects(ctx: SecurityContext) {
+    const { results } = await this.db
+      .prepare(
+        `SELECT ppo.id AS partner_id,
+                ppo.project_id,
+                p.name AS project_name,
+                p.status AS project_status,
+                p.type AS project_type,
+                p.location AS project_location,
+                p.org_id AS host_org_id,
+                host.name AS host_org_name,
+                ppo.scope,
+                ppo.accepted_at
+         FROM project_partner_orgs ppo
+         JOIN projects p ON p.id = ppo.project_id
+         LEFT JOIN organizations host ON host.id = p.org_id
+         WHERE ppo.org_id = ? AND ppo.status = 'active'
+         ORDER BY ppo.accepted_at DESC, ppo.invited_at DESC`
+      )
+      .bind(ctx.orgId)
       .all();
     return results || [];
   }

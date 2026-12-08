@@ -594,5 +594,18 @@ export const cloudflareApi = {
 
   publishOutboxEvent: (input: { eventType: string; projectId?: string; payload?: Record<string, unknown> }, orgId?: string) =>
     cfRequest<{ id: string }>("/outbox", { method: "POST", orgId, body: input }),
+
+  listSharedProjects: (orgId?: string) =>
+    cfRequest<{ projects: unknown[] }>("/projects/shared", { orgId }),
+  listProjectPartners: (projectId: string, orgId?: string) =>
+    cfRequest<{ partners: unknown[] }>(`/projects/${projectId}/partners`, { orgId }),
+  invitePartnerOrg: (projectId: string, scope: string, orgId?: string) =>
+    cfRequest<{ partner: unknown }>(`/projects/${projectId}/partners`, { method: "POST", orgId, body: { scope } }),
+  updatePartnerScope: (projectId: string, partnerId: string, scope: string, orgId?: string) =>
+    cfRequest<{ updated: boolean }>(`/projects/${projectId}/partners/${partnerId}`, { method: "PATCH", orgId, body: { scope } }),
+  revokePartnerOrg: (projectId: string, partnerId: string, orgId?: string) =>
+    cfRequest<{ revoked: boolean }>(`/projects/${projectId}/partners/${partnerId}`, { method: "DELETE", orgId }),
+  acceptPartnerInvite: (inviteCode: string, orgId?: string) =>
+    cfRequest<{ projectId: string; scope: string }>("/partners/accept", { method: "POST", orgId, body: { inviteCode } }),
 };
 
