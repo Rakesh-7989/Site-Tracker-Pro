@@ -607,5 +607,16 @@ export const cloudflareApi = {
     cfRequest<{ revoked: boolean }>(`/projects/${projectId}/partners/${partnerId}`, { method: "DELETE", orgId }),
   acceptPartnerInvite: (inviteCode: string, orgId?: string) =>
     cfRequest<{ projectId: string; scope: string }>("/partners/accept", { method: "POST", orgId, body: { inviteCode } }),
+
+  listAuditLogs: (limit = 100, orgId?: string) =>
+    cfRequest<{ logs: unknown[] }>(`/audit-logs?limit=${encodeURIComponent(String(limit))}`, { orgId }),
+  listOrgFeatureFlags: (orgId: string) =>
+    cfRequest<{ flags: unknown[] }>(`/orgs/${orgId}/feature-flags`, { orgId }),
+  setOrgFeatureFlag: (orgId: string, flagKey: string, enabled: boolean) =>
+    cfRequest<{ ok: boolean }>(`/orgs/${orgId}/feature-flags`, { method: "PATCH", orgId, body: { flagKey, enabled } }),
+  getOrgBranding: (orgId: string) =>
+    cfRequest<{ branding: Record<string, unknown> | null }>(`/orgs/${orgId}/branding`, { orgId }),
+  updateOrgBranding: (orgId: string, patch: Record<string, unknown>) =>
+    cfRequest<{ ok: boolean }>(`/orgs/${orgId}/branding`, { method: "PATCH", orgId, body: patch }),
 };
 

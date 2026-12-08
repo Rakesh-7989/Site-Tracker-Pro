@@ -11,6 +11,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./database.types";
+import { getClient } from "./supabase";
 
 export type { Database, Json } from "./database.types";
 
@@ -27,7 +28,6 @@ export type TableUpdate<T extends keyof Database["public"]["Tables"]> = Database
  * lazy SDK loading are unchanged.
  */
 export async function getTypedClient(): Promise<TypedSupabaseClient | null> {
-  const { getClient } = await import("./supabase");
   const client = await getClient();
   return client ? (client as unknown as TypedSupabaseClient) : null;
 }

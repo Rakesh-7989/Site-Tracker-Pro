@@ -3,6 +3,7 @@
 // the anon Supabase client. No session required.
 
 import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import { getSupabaseClient } from "../../lib/supabase/supabase";
 
 export type SignupPlan = "basic" | "pro" | "business" | "custom";
 export interface SignupInput {
@@ -21,9 +22,7 @@ export type SignupResult = { ok: true } | { ok: false; error: string };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getClient(): Promise<any | null> {
-  const mod = await import("../../lib/supabase/supabase");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return await (mod as any).getSupabaseClient();
+  return await getSupabaseClient();
 }
 
 export async function submitSignupRequest(

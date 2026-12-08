@@ -24,6 +24,7 @@ import type { QuotaRow, QuotaRollup } from "@/app/queries/quotaQueries";
 import { atQuota as queryAtQuota, usageRollup } from "@/app/queries/quotaQueries";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import { getSupabaseClient } from "../lib/supabase/supabase";
 
 export function buildCloudflareQuotaRows(
   caps: Record<string, unknown>,
@@ -50,8 +51,7 @@ export function buildCloudflareQuotaRows(
 }
 
 async function getClient(): Promise<TypedSupabaseClient | null> {
-  const mod = await import("../lib/supabase/supabase");
-  return (await mod as { getSupabaseClient: () => Promise<TypedSupabaseClient> }).getSupabaseClient();
+  return (await getSupabaseClient()) as unknown as TypedSupabaseClient | null;
 }
 
 interface UseFeatureWithQuotaReturn {

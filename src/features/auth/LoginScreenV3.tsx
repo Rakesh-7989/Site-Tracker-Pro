@@ -22,6 +22,7 @@ import { LanguageSwitcher } from "@/components/ui/LanguageSwitcher";
 import { useT } from "@/i18n/I18nProvider";
 import { getMfaChallenge, verifyMfa } from "@/auth/mfa";
 import { isOnboardingDone, orgHasProjects } from "@/app/queries/onboardingQueries";
+import * as supabaseLib from "../../lib/supabase/supabase";
 
 type Method = "password" | "magic";
 type Status =
@@ -53,7 +54,7 @@ interface LoginScreenV3Props {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function authLib(): Promise<any> {
-  return await import("../../lib/supabase/supabase");
+  return supabaseLib;
 }
 
 const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);

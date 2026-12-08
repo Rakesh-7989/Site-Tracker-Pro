@@ -18,6 +18,7 @@ import {
 } from "@/app/queries/orgMemberQueries";
 import type { OrgCustomRole } from "@/auth";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { getClient } from "@/lib/supabase/supabase";
 
 export interface MemberTableViewProps {
   members: OrgMemberRow[];
@@ -57,7 +58,6 @@ export function MemberTableView({
     fn: (client: TypedSupabaseClient) => Promise<{ ok: boolean; error?: string }>,
   ) => {
     onError(null);
-    const { getClient } = await import("@/lib/supabase/supabase");
     const client = await getClient();
     if (!client) {
       onError("Backend not configured.");

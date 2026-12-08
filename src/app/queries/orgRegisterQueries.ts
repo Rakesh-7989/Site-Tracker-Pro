@@ -3,6 +3,7 @@
 import type { CompanySegment } from "@/auth";
 import type { BillingPeriod } from "@/features/marketing/plans";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { getSupabaseClient } from "../../lib/supabase/supabase";
 
 export type RegisterPlan = "basic" | "pro" | "business";
 export interface RegisterInput {
@@ -26,8 +27,7 @@ export type RegisterResult =
   | { ok: false; error: string };
 
 async function getClient(): Promise<TypedSupabaseClient | null> {
-  const mod = await import("../../lib/supabase/supabase");
-  return await (mod as { getSupabaseClient(): Promise<TypedSupabaseClient | null> }).getSupabaseClient();
+  return (await getSupabaseClient()) as unknown as TypedSupabaseClient | null;
 }
 
 export async function registerOrg(

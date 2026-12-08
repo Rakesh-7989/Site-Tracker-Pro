@@ -867,12 +867,14 @@ export default {
 
     // ── TENANT-SCOPED DOMAIN ROUTES (PROJECTS, SITE OPS, FINANCE) ────────────
 
-    async function requireTenantContext(): Promise<{ ctx: SecurityContext } | { errorResponse: Response }> {
+    async function requireTenantContext(
+      overrideOrgId?: string
+    ): Promise<{ ctx: SecurityContext } | { errorResponse: Response }> {
       const auth = await authenticateRequest(request);
       if (!auth) {
         return { errorResponse: json({ ok: false, error: "authentication required" }, 401) };
       }
-      const orgId = request.headers.get("X-Org-Id") || url.searchParams.get("org_id") || auth.org_id;
+      const orgId = overrideOrgId || request.headers.get("X-Org-Id") || url.searchParams.get("org_id") || auth.org_id;
       if (!orgId) {
         return { errorResponse: json({ ok: false, error: "org_id required" }, 400) };
       }
@@ -1253,6 +1255,66 @@ export default {
         const removed = await new OrgAdminRepository(env.DB).removeOrgMember(ctx, orgMemberRemoveMatch[2]);
         if (!removed) return json({ ok: false, error: "Member not found" }, 404);
         return json({ ok: true, removed: orgMemberRemoveMatch[2] });
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // GET /api/audit-logs
+    if (url.pathname === "/api/audit-logs" && request.method === "GET") {
+      const resolved = await requireTenantContext();
+      if ("errorResponse" in resolved) return resolved.errorResponse;
+      try {
+        const limitParam = Number(url.searchParams.get("limit") || "100");
+        const limit = Number.isFinite(limitParam) ? limitParam : 100;
+        const sc8 = new Phase8SiteControlsRepository(env.DB);
+        return json({ ok: true, logs: await sc8.listAuditLogs(resolved.ctx, limit) });
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // GET / PATCH /api/orgs/:orgId/feature-flags
+    const orgFeatureFlagsMatch = url.pathname.match(/^\/api\/orgs\/([^/]+)\/feature-flags$/);
+    if (orgFeatureFlagsMatch && (request.method === "GET" || request.method === "PATCH")) {
+      const resolved = await requireTenantContext(orgFeatureFlagsMatch[1]);
+      if ("errorResponse" in resolved) return resolved.errorResponse;
+      try {
+        const sc8 = new Phase8SiteControlsRepository(env.DB);
+        if (request.method === "GET") {
+          return json({ ok: true, flags: await sc8.listOrgFeatureFlags(resolved.ctx) });
+        }
+        const body = await parseJsonBody<{ key?: string; flagKey?: string; enabled?: boolean }>(request);
+        const flagKey = (body?.key ?? body?.flagKey)?.trim();
+        if (!flagKey || typeof body?.enabled !== "boolean") {
+          return json({ ok: false, error: "key (or flagKey) and boolean enabled are required" }, 400);
+        }
+        const flag = await sc8.setOrgFeatureFlag(resolved.ctx, flagKey, body.enabled);
+        return json({ ok: true, flag });
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // GET / PATCH /api/orgs/:orgId/branding
+    const orgBrandingMatch = url.pathname.match(/^\/api\/orgs\/([^/]+)\/branding$/);
+    if (orgBrandingMatch && (request.method === "GET" || request.method === "PATCH")) {
+      const resolved = await requireTenantContext(orgBrandingMatch[1]);
+      if ("errorResponse" in resolved) return resolved.errorResponse;
+      try {
+        const sc8 = new Phase8SiteControlsRepository(env.DB);
+        if (request.method === "GET") {
+          return json({ ok: true, branding: await sc8.getOrgBranding(resolved.ctx) });
+        }
+        const body = await parseJsonBody<Record<string, unknown>>(request);
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+          return json({ ok: false, error: "branding patch object is required" }, 400);
+        }
+        const branding = await sc8.updateOrgBranding(resolved.ctx, body);
+        return json({ ok: true, branding });
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);

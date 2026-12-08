@@ -21,6 +21,7 @@ import {
   type PlanCaps,
 } from "./planCaps";
 import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import { getSupabaseClient } from "../lib/supabase/supabase";
 
 const PLAN_LIMITS_BY_TIER: Record<string, Record<PlanLimit, number | null>> = {
   free: { users_max: 5, projects_max: 5, projects_ceiling: 5, storage_gb: 5, audit_days: 0 },
@@ -66,9 +67,7 @@ export function buildPlanCapsFromPlan(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getClient(): Promise<any | null> {
-  const mod = await import("../lib/supabase/supabase");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return await (mod as any).getSupabaseClient();
+  return await getSupabaseClient();
 }
 
 export interface UsePlanCapsReturn {

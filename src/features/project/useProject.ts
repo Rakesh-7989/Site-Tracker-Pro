@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 
 import { getProject, listProjectMembers, type ProjectDetail, type ProjectMemberRow } from "@/app/queries/queries";
+import { getSupabaseClient } from "../../lib/supabase/supabase";
 
 export type ProjectLoad =
   | { kind: "loading" }
@@ -21,9 +22,7 @@ export function useProject(projectId: string | undefined): { state: ProjectLoad;
     void (async () => {
       if (!projectId) { setState({ kind: "error", message: "No project id." }); return; }
       setState({ kind: "loading" });
-      const mod = await import("../../lib/supabase/supabase");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const client = await (mod as any).getSupabaseClient();
+      const client = await getSupabaseClient();
       if (!client) { setState({ kind: "error", message: "Backend not configured." }); return; }
       const [p, m] = await Promise.all([
         getProject(client, projectId),

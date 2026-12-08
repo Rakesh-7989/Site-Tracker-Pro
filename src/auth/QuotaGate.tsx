@@ -14,6 +14,8 @@ import { buildPlanCapsFromPlan, usePlanCaps } from "./usePlanCaps";
 import { buildCloudflareQuotaRows } from "./useFeatureWithQuota";
 import { usageRollup, type QuotaRollup } from "@/app/queries/quotaQueries";
 import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import { getSupabaseClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 
 const PLAN_LABELS: Record<string, string> = { basic: "Basic", pro: "Pro", business: "Business", enterprise: "Enterprise", custom: "Enterprise" };
 
@@ -88,8 +90,7 @@ export function QuotaGate({ resource, children, fallback }: QuotaGateProps): JSX
           setLoading(false);
           return;
         }
-        const mod = await import("@/lib/supabase/supabase");
-        const client = await (mod as { getSupabaseClient: () => Promise<import("@/lib/supabase/db").TypedSupabaseClient> }).getSupabaseClient();
+        const client = (await getSupabaseClient()) as unknown as TypedSupabaseClient | null;
         if (!client) { if (!cancelled) { setRollup(null); setLoading(false); } return; }
         const { fetchOrgQuota } = await import("@/app/queries/quotaQueries");
         const res = await fetchOrgQuota(client, orgId);

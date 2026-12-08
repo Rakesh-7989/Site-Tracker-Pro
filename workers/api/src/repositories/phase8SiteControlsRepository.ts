@@ -892,4 +892,147 @@ export class Phase8SiteControlsRepository {
       .all();
     return results || [];
   }
+
+  // ── AUDIT LOGS, FEATURE FLAGS & BRANDING (ORG CONTROLS) ───────────────────
+
+  async listAuditLogs(ctx: SecurityContext, limit = 100) {
+    const safeLimit = Math.min(Math.max(1, Math.floor(limit || 100)), 500);
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, org_id, project_id, actor_id, actor_name, actor_role, action, resource, resource_id, before, after, message, ts
+         FROM audit_log_v2
+         WHERE org_id = ?
+         ORDER BY ts DESC
+         LIMIT ?`
+      )
+      .bind(ctx.orgId, safeLimit)
+      .all();
+    return results || [];
+  }
+
+  async listOrgFeatureFlags(ctx: SecurityContext) {
+    const { results } = await this.db
+      .prepare(
+        `SELECT org_id, key, enabled, updated_by, updated_at
+         FROM org_feature_flags
+         WHERE org_id = ?
+         ORDER BY key ASC`
+      )
+      .bind(ctx.orgId)
+      .all();
+    return results || [];
+  }
+
+  async setOrgFeatureFlag(ctx: SecurityContext, flagKey: string, enabled: boolean) {
+    if (!ctx.isAdmin) {
+      throw new TenantSecurityError("Forbidden: Organization admin role required to update feature flags.");
+    }
+    const normalizedKey = flagKey.trim();
+    if (!normalizedKey) {
+      throw new Error("flagKey is required");
+    }
+    await this.db
+      .prepare(
+        `INSERT INTO org_feature_flags (org_id, key, enabled, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(org_id, key) DO UPDATE SET
+           enabled = excluded.enabled,
+           updated_by = excluded.updated_by,
+           updated_at = datetime('now')`
+      )
+      .bind(ctx.orgId, normalizedKey, enabled ? 1 : 0, ctx.userId)
+      .run();
+    return { org_id: ctx.orgId, key: normalizedKey, enabled: enabled ? 1 : 0 };
+  }
+
+  async getOrgBranding(ctx: SecurityContext) {
+    const row = await this.db
+      .prepare(
+        `SELECT id, org_id, project_id, logo_url, tagline, accent, theme, letterhead, footer_text, pdf_header, pdf_footer, updated_by, updated_at
+         FROM branding
+         WHERE org_id = ? AND project_id IS NULL
+         ORDER BY updated_at DESC
+         LIMIT 1`
+      )
+      .bind(ctx.orgId)
+      .first();
+    return row || null;
+  }
+
+  async updateOrgBranding(ctx: SecurityContext, patch: Record<string, unknown>) {
+    if (!ctx.isAdmin) {
+      throw new TenantSecurityError("Forbidden: Organization admin role required to update branding.");
+    }
+
+    const pick = (snake: string, camel?: string): unknown => {
+      if (Object.prototype.hasOwnProperty.call(patch, snake)) return patch[snake];
+      if (camel && Object.prototype.hasOwnProperty.call(patch, camel)) return patch[camel];
+      return undefined;
+    };
+
+    const serializeText = (val: unknown): string | null | undefined => {
+      if (val === undefined) return undefined;
+      if (val === null) return null;
+      return String(val);
+    };
+
+    const serializeJsonText = (val: unknown): string | null | undefined => {
+      if (val === undefined) return undefined;
+      if (val === null) return null;
+      return typeof val === "string" ? val : JSON.stringify(val);
+    };
+
+    const fields: Array<{ col: string; val: string | null | undefined }> = [
+      { col: "logo_url", val: serializeText(pick("logo_url", "logoUrl")) },
+      { col: "tagline", val: serializeText(pick("tagline")) },
+      { col: "accent", val: serializeText(pick("accent")) },
+      { col: "theme", val: serializeText(pick("theme")) },
+      { col: "letterhead", val: serializeText(pick("letterhead")) },
+      { col: "footer_text", val: serializeText(pick("footer_text", "footerText")) },
+      { col: "pdf_header", val: serializeJsonText(pick("pdf_header", "pdfHeader")) },
+      { col: "pdf_footer", val: serializeJsonText(pick("pdf_footer", "pdfFooter")) },
+    ];
+
+    const existing = await this.db
+      .prepare(`SELECT id FROM branding WHERE org_id = ? AND project_id IS NULL LIMIT 1`)
+      .bind(ctx.orgId)
+      .first<{ id: string }>();
+
+    if (existing) {
+      const provided = fields.filter((f) => f.val !== undefined);
+      const setClauses = [
+        ...provided.map((f) => `${f.col} = ?`),
+        "updated_by = ?",
+        "updated_at = datetime('now')",
+      ];
+      const binds = [...provided.map((f) => f.val ?? null), ctx.userId, existing.id, ctx.orgId];
+      await this.db
+        .prepare(`UPDATE branding SET ${setClauses.join(", ")} WHERE id = ? AND org_id = ?`)
+        .bind(...binds)
+        .run();
+    } else {
+      const id = `brand_${crypto.randomUUID()}`;
+      await this.db
+        .prepare(
+          `INSERT INTO branding (id, org_id, project_id, logo_url, tagline, accent, theme, letterhead, footer_text, pdf_header, pdf_footer, updated_by, updated_at)
+           VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+        )
+        .bind(
+          id,
+          ctx.orgId,
+          fields[0].val ?? null,
+          fields[1].val ?? null,
+          fields[2].val ?? null,
+          fields[3].val ?? null,
+          fields[4].val ?? null,
+          fields[5].val ?? null,
+          fields[6].val ?? null,
+          fields[7].val ?? null,
+          ctx.userId
+        )
+        .run();
+    }
+
+    return this.getOrgBranding(ctx);
+  }
 }

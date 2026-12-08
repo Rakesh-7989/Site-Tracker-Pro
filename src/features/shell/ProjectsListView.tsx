@@ -119,9 +119,7 @@ export function ProjectsListView(): JSX.Element {
     void (async () => {
       if (!activeOrg) { setState({ kind: "no-org" }); return; }
       setState({ kind: "loading" });
-      const mod = await import("../../lib/supabase/supabase");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const client = await (mod as any).getSupabaseClient();
+      const client = await getClient();
       if (!client) { setState({ kind: "error", message: "Backend not configured." }); return; }
       const res = await listProjectsForOrg(client as unknown as TypedSupabaseClient, activeOrg.orgId, memberProjectScope(session));
       if (cancelled) return;
@@ -142,9 +140,7 @@ export function ProjectsListView(): JSX.Element {
     const res = await action(client, p.id);
     if (!res.ok) { setActionError(res.error ?? "Action failed."); setBusy(false); return; }
     // Refresh after a successful mutation (archived_at + status both change).
-    const mod = await import("../../lib/supabase/supabase");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client2 = await (mod as any).getSupabaseClient();
+    const client2 = await getClient();
     if (client2 && activeOrg) {
       const refreshed = await listProjectsForOrg(client2 as unknown as TypedSupabaseClient, activeOrg.orgId, memberProjectScope(session));
       if (refreshed.ok) setState({ kind: "ready", projects: refreshed.data });
@@ -153,36 +149,28 @@ export function ProjectsListView(): JSX.Element {
   }
 
   async function onSetStatus(p: ProjectSummary, status: ProjectLifecycleStatus): Promise<void> {
-    const mod = await import("../../lib/supabase/supabase");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = await (mod as any).getSupabaseClient();
+    const client = await getClient();
     if (!client) return;
-    await runLifecycleAction(client, p, (c, id) => setProjectStatus(c, id, status));
+    await runLifecycleAction(client as unknown as TypedSupabaseClient, p, (c, id) => setProjectStatus(c, id, status));
   }
 
   async function onArchive(p: ProjectSummary): Promise<void> {
-    const mod = await import("../../lib/supabase/supabase");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = await (mod as any).getSupabaseClient();
+    const client = await getClient();
     if (!client) return;
-    await runLifecycleAction(client, p, (c, id) => archiveProject(c, id));
+    await runLifecycleAction(client as unknown as TypedSupabaseClient, p, (c, id) => archiveProject(c, id));
   }
 
   async function onRestore(p: ProjectSummary): Promise<void> {
-    const mod = await import("../../lib/supabase/supabase");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = await (mod as any).getSupabaseClient();
+    const client = await getClient();
     if (!client) return;
-    await runLifecycleAction(client, p, (c, id) => restoreProject(c, id));
+    await runLifecycleAction(client as unknown as TypedSupabaseClient, p, (c, id) => restoreProject(c, id));
   }
 
   async function onDelete(p: ProjectSummary): Promise<void> {
     if (!window.confirm(`Permanently delete "${p.name}"? This cannot be undone.`)) return;
-    const mod = await import("../../lib/supabase/supabase");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = await (mod as any).getSupabaseClient();
+    const client = await getClient();
     if (!client) return;
-    await runLifecycleAction(client, p, (c, id) => deleteProject(c, id));
+    await runLifecycleAction(client as unknown as TypedSupabaseClient, p, (c, id) => deleteProject(c, id));
   }
 
   const rollup = useMemo(

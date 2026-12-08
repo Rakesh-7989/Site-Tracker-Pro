@@ -9,10 +9,11 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { Card, Button, Icon } from "@/components/ui/atoms";
+import * as supabaseLib from "../../lib/supabase/supabase";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function authLib(): Promise<any> {
-  return await import("../../lib/supabase/supabase");
+  return supabaseLib;
 }
 
 const validEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);

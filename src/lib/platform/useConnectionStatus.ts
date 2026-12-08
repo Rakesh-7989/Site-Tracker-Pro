@@ -4,6 +4,7 @@
 // localStorage counter.
 
 import { useState, useEffect } from "react";
+import { probeConnection } from "../supabase/supabase";
 
 interface ConnState {
   state: "unknown" | "live" | "off" | "degraded" | "error";
@@ -47,11 +48,9 @@ export function useConnectionStatus(): ConnectionStatus {
             .catch(() => {});
         }, 3000);
 
-        const supMod = await import("../supabase/supabase");
         const probe = async () => {
           if (stopped) return;
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const r = await (supMod as any).probeConnection() as ConnState;
+          const r = await probeConnection() as ConnState;
           if (!stopped) setConn(r);
         };
         await probe();

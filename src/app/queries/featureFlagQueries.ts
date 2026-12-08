@@ -1,6 +1,7 @@
 // SiteTrack Pro — org feature flag queries.
 
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, cloudflareAuth, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type PResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -8,6 +9,13 @@ export interface FeatureFlag { key: string; enabled: boolean; }
 
 export async function getOrgIdFromMember(client: TypedSupabaseClient): Promise<PResult<string>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const me = await cloudflareAuth.me();
+      if (!me.ok) return { ok: false, error: me.error || "Not authenticated." };
+      const orgId = me.organizations?.[0]?.id;
+      if (!orgId) return { ok: false, error: "No org membership found." };
+      return { ok: true, data: orgId };
+    }
     const user = await client.auth.getUser();
     const uid = user?.data?.user?.id;
     if (!uid) return { ok: false, error: "Not authenticated." };
@@ -20,6 +28,18 @@ export async function getOrgIdFromMember(client: TypedSupabaseClient): Promise<P
 
 export async function listFeatureFlags(client: TypedSupabaseClient, orgId: string): Promise<PResult<FeatureFlag[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listOrgFeatureFlags(orgId);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load feature flags" };
+      const rows = (res.data?.flags ?? []) as Array<Record<string, unknown>>;
+      return {
+        ok: true,
+        data: rows.map((r) => ({
+          key: String(r.key ?? r.flag_key ?? r.flagKey ?? ""),
+          enabled: Boolean(r.enabled),
+        })),
+      };
+    }
     const { data, error } = await client.from("org_feature_flags").select("key, enabled").eq("org_id", orgId);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: data ?? [] };
@@ -28,6 +48,11 @@ export async function listFeatureFlags(client: TypedSupabaseClient, orgId: strin
 
 export async function upsertFeatureFlag(client: TypedSupabaseClient, orgId: string, key: string, enabled: boolean): Promise<PResult<void>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.setOrgFeatureFlag(orgId, key, enabled);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to update feature flag" };
+      return { ok: true, data: undefined };
+    }
     const { error } = await client.from("org_feature_flags").upsert(
       { org_id: orgId, key, enabled },
       { onConflict: "org_id, key" },

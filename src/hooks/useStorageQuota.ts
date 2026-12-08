@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { storageByBucket, storagePercent, storageRemaining, storageTotal, storageUsed, type StorageByBucket } from "@/app/queries/storageQuotaQueries";
+import { getClient } from "@/lib/supabase/supabase";
 
 export interface StorageQuotaState {
   loading: boolean;
@@ -37,7 +38,6 @@ export function useStorageQuota(orgId: string | null | undefined): StorageQuotaS
     const org = orgRef.current;
     if (!org) { setState(EMPTY); return; }
     setState(s => ({ ...s, loading: true }));
-    const { getClient } = await import("@/lib/supabase/supabase");
     const client = await getClient();
     if (!client) { setState({ ...EMPTY, loading: false }); return; }
     const res = await storageByBucket(client, org);
