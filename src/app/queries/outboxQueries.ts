@@ -12,6 +12,7 @@ import type { QueryResult } from "./queries";
 import { generateBody, generateTitle, type NotificationType } from "./notificationTemplates";
 import { fmtRupees } from "./financeQueries";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 /** Outbox event type constants — mirror the SQL `type` values (migration 208). */
 export const OutboxEventType = {
@@ -59,6 +60,18 @@ export async function publishEvent(
   input: PublishEventInput,
 ): Promise<QueryResult<PublishedEvent>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.publishOutboxEvent(
+        {
+          eventType: input.type,
+          projectId: input.projectId,
+          payload: (input.payload ?? {}) as Record<string, unknown>,
+        },
+        input.orgId,
+      );
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to publish outbox event" };
+      return { ok: true, data: { eventId: String(cf.data.id) } };
+    }
     const { data, error } = await client.rpc("publish_event", {
       p_type: input.type,
       p_org_id: input.orgId,

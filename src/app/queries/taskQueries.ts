@@ -127,8 +127,13 @@ export async function setTaskStatus(
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function deleteTask(client: any, id: string): Promise<TQResult<{ ok: true }>> {
+export async function deleteTask(client: any, id: string, projectId?: string): Promise<TQResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled() && projectId) {
+      const cf = await cloudflareApi.deleteTask(projectId, id);
+      if (!cf.ok) return { ok: false, error: cf.error || "Failed to delete task" };
+      return { ok: true, data: { ok: true } };
+    }
     const { error } = await client.from("tasks").delete().eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

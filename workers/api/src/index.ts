@@ -965,6 +965,29 @@ export default {
       return json({ ok: true, id: notifReadMatch[1], read: true });
     }
 
+    // POST /api/outbox
+    if (url.pathname === "/api/outbox" && request.method === "POST") {
+      const resolved = await requireTenantContext();
+      if ("errorResponse" in resolved) return resolved.errorResponse;
+      const body = await parseJsonBody<{
+        eventType?: string;
+        projectId?: string;
+        payload?: Record<string, unknown>;
+      }>(request);
+      const eventType = typeof body?.eventType === "string" ? body.eventType.trim() : "";
+      if (!eventType) {
+        return json({ ok: false, error: "eventType is required" }, 400);
+      }
+      const id = `evt_${crypto.randomUUID()}`;
+      await env.DB.prepare(
+        `INSERT INTO event_outbox (id, type, org_id, project_id, payload, status)
+         VALUES (?, ?, ?, ?, ?, 'pending')`
+      )
+        .bind(id, eventType, resolved.ctx.orgId, body?.projectId ?? null, JSON.stringify(body?.payload ?? {}))
+        .run();
+      return json({ ok: true, id }, 201);
+    }
+
     // GET/POST /api/drawings/:drawingId/comments & PATCH /api/drawings/:drawingId/comments/:commentId
     const drawingCommentsMatch = url.pathname.match(/^\/api\/drawings\/([^/]+)\/comments(?:\/([^/]+))?$/);
     if (drawingCommentsMatch) {
@@ -1291,6 +1314,10 @@ export default {
             if (!updated) return json({ ok: false, error: "Task not found" }, 404);
             return json({ ok: true, id: itemId, status: body.status });
           }
+          if (request.method === "DELETE" && itemId) {
+            const deleted = await taskAndMilestone.deleteTask(ctx, projectId, itemId);
+            return json({ ok: true, deleted });
+          }
         }
 
         if (subresource === "milestones") {
@@ -1323,6 +1350,10 @@ export default {
             const updated = await taskAndMilestone.updateMilestoneStatus(ctx, projectId, itemId, body.status);
             if (!updated) return json({ ok: false, error: "Milestone not found" }, 404);
             return json({ ok: true, id: itemId, status: body.status });
+          }
+          if (request.method === "DELETE" && itemId) {
+            const deleted = await taskAndMilestone.deleteMilestone(ctx, projectId, itemId);
+            return json({ ok: true, deleted });
           }
         }
 

@@ -8,6 +8,8 @@
 //   read   → project member · insert/update → member (non client-ish)
 //   delete → managers + org admin (incl. project-tier via has_project_role)
 
+import { cloudflareStorage, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
 const er = (e: unknown): Result<never> => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
@@ -102,6 +104,21 @@ export interface DeliverableFileRef {
 /** List files inside a deliverable's folder. */
 export async function listDeliverableFiles(client: any, projectId: string, deliverableId: string): Promise<Result<DeliverableFileRef[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareStorage.listFiles({
+        projectId,
+        folder: deliverableFolder(projectId, deliverableId),
+      });
+      if (!cf.ok) return { ok: false, error: cf.error || "Failed to list files" };
+      const refs: DeliverableFileRef[] = (cf.files ?? [])
+        .map(f => ({
+          name: f.name,
+          size: Number(f.size ?? 0),
+          updatedAt: f.uploadedAt ?? null,
+        }))
+        .filter(f => f.name && !f.name.startsWith("."));
+      return ok(refs);
+    }
     const { data, error } = await client
       .storage
       .from(DELIVERABLE_BUCKET)
@@ -127,7 +144,14 @@ export async function uploadDeliverableFile(
   try {
     const rejected = validateDeliverableFile(fileName, uploadPayloadSize(file));
     if (rejected) return { ok: false, error: rejected };
+    const safeName = sanitizeFileName(fileName);
     const path = deliverableObjectPath(projectId, deliverableId, fileName);
+    if (isCloudflareBackendEnabled()) {
+      const blob = typeof Blob !== "undefined" && file instanceof Blob ? file : new Blob([file]);
+      const cf = await cloudflareStorage.upload(blob, deliverableFolder(projectId, deliverableId), safeName, { projectId });
+      if (!cf.ok) return { ok: false, error: cf.error || "Upload failed" };
+      return ok({ path: cf.key ?? path });
+    }
     const { error } = await client.storage.from(DELIVERABLE_BUCKET).upload(path, file, {
       upsert: opts?.upsert ?? true,
       cacheControl: "3600",
@@ -140,6 +164,13 @@ export async function uploadDeliverableFile(
 /** Delete one or many deliverable files by storage path(s). */
 export async function deleteDeliverableFiles(client: any, paths: string[]): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      for (const path of paths) {
+        const cf = await cloudflareStorage.deleteFile(path);
+        if (!cf.ok) return { ok: false, error: cf.error || "Failed to delete file" };
+      }
+      return ok({ ok: true });
+    }
     const { error } = await client.storage.from(DELIVERABLE_BUCKET).remove(paths);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -149,6 +180,10 @@ export async function deleteDeliverableFiles(client: any, paths: string[]): Prom
 /** Short-lived signed URL for one storage path (private bucket download). */
 export async function deliverableFileUrl(client: any, path: string, expiresIn = 300): Promise<Result<string>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const signed = await cloudflareStorage.getSignedFileUrl(path);
+      return ok(signed ?? cloudflareStorage.getFileUrl(path));
+    }
     const { data, error } = await client
       .storage.from(DELIVERABLE_BUCKET).createSignedUrl(path, expiresIn);
     if (error) return dbe(error);

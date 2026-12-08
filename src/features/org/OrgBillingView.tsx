@@ -18,6 +18,7 @@ import { PLAN_TIERS, formatINR, gstInclusive, type BillingPeriod } from "@/featu
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 const fmtDate = (iso: string | null): string => { if (!iso) return "—"; const d = new Date(iso); return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
 const fmtMoney = (n: number, cur: string): string => `${cur === "INR" ? "₹" : ""}${(n / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const subTone = (s: string): "neutral" | "success" | "warning" | "danger" | "info" => (
@@ -49,6 +50,83 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.getOrgBilling(orgId);
+      if (!cf.ok || !cf.data) {
+        setError(cf.error || t("billing.backendError"));
+        setLoading(false);
+        return;
+      }
+      const org = cf.data.organization;
+      const rawSub = cf.data.subscription;
+      const sub: BillingFull["subscription"] = rawSub
+        ? {
+            provider: String(rawSub.provider ?? "razorpay"),
+            status: String(rawSub.status ?? "active"),
+            plan: String(rawSub.plan ?? org?.plan ?? "basic"),
+            currentPeriodEnd:
+              rawSub.current_period_end != null
+                ? String(rawSub.current_period_end)
+                : rawSub.currentPeriodEnd != null
+                  ? String(rawSub.currentPeriodEnd)
+                  : null,
+            trialEndsAt:
+              rawSub.trial_ends_at != null
+                ? String(rawSub.trial_ends_at)
+                : rawSub.trialEndsAt != null
+                  ? String(rawSub.trialEndsAt)
+                  : org?.trial_ends_at ?? null,
+            cancelledAt:
+              rawSub.cancelled_at != null
+                ? String(rawSub.cancelled_at)
+                : rawSub.cancelledAt != null
+                  ? String(rawSub.cancelledAt)
+                  : null,
+            gracePeriodEndsAt:
+              rawSub.grace_period_ends_at != null
+                ? String(rawSub.grace_period_ends_at)
+                : rawSub.gracePeriodEndsAt != null
+                  ? String(rawSub.gracePeriodEndsAt)
+                  : null,
+          }
+        : null;
+      if (org) {
+        setOverview({
+          name: org.name,
+          slug: org.id,
+          plan: org.plan || "basic",
+          projectCount: Number(cf.data.counts?.projects ?? 0),
+          memberCount: Number(cf.data.counts?.members ?? 0),
+          createdAt: null,
+          sub,
+        });
+        setBilling({
+          org: {
+            name: org.name,
+            slug: org.id,
+            plan: org.plan || "basic",
+            createdAt: null,
+          },
+          subscription: sub,
+          billingHistory: ((cf.data.planPayments ?? []) as Array<Record<string, unknown>>).map((p) => ({
+            id: String(p.id ?? ""),
+            amount: Number(p.amount_paise ?? p.amount ?? 0),
+            currency: String(p.currency ?? "INR"),
+            gst: p.gst == null ? null : Number(p.gst),
+            status: String(p.status ?? ""),
+            paidAt: p.paid_at != null ? String(p.paid_at) : p.created_at != null ? String(p.created_at) : null,
+            externalId: p.razorpay_payment_id != null ? String(p.razorpay_payment_id) : p.external_id != null ? String(p.external_id) : null,
+            invoiceUrl: p.invoice_url != null ? String(p.invoice_url) : null,
+          })),
+          alerts: [],
+        });
+      } else {
+        setOverview(null);
+        setBilling(null);
+      }
+      setLoading(false);
+      return;
+    }
     const client = await getClient(); if (!client) { setError(t("billing.backendError")); setLoading(false); return; }
     const [o, b, q] = await Promise.all([
       getOrgOverview(client, orgId),

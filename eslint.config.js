@@ -123,4 +123,14 @@ export default [
       "@typescript-eslint/no-explicit-any": "error",
     },
   },
+  {
+    // TypeScript test files (Node / Vitest runtime)
+    files: ["tests/**/*.{ts,tsx}"],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  {
+    // Cloudflare Workers API sources (Service Worker / Workers runtime)
+    files: ["workers/api/src/**/*.ts"],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
 ];

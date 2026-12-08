@@ -348,6 +348,8 @@ export const cloudflareApi = {
     cfRequest<{ id: string }>(`/projects/${projectId}/tasks`, { method: "POST", orgId, body: input }),
   updateTaskStatus: (projectId: string, taskId: string, status: "todo" | "in_progress" | "review" | "done", orgId?: string) =>
     cfRequest<{ id: string; status: string }>(`/projects/${projectId}/tasks/${taskId}`, { method: "PATCH", orgId, body: { status } }),
+  deleteTask: (projectId: string, taskId: string, orgId?: string) =>
+    cfRequest<{ deleted: boolean }>(`/projects/${projectId}/tasks/${taskId}`, { method: "DELETE", orgId }),
 
   listMilestones: (projectId: string, orgId?: string) =>
     cfRequest<{ milestones: unknown[] }>(`/projects/${projectId}/milestones`, { orgId }),
@@ -355,6 +357,8 @@ export const cloudflareApi = {
     cfRequest<{ id: string }>(`/projects/${projectId}/milestones`, { method: "POST", orgId, body: input }),
   updateMilestoneStatus: (projectId: string, milestoneId: string, status: "pending" | "in_progress" | "completed" | "blocked", orgId?: string) =>
     cfRequest<{ id: string; status: string }>(`/projects/${projectId}/milestones/${milestoneId}`, { method: "PATCH", orgId, body: { status } }),
+  deleteMilestone: (projectId: string, milestoneId: string, orgId?: string) =>
+    cfRequest<{ deleted: boolean }>(`/projects/${projectId}/milestones/${milestoneId}`, { method: "DELETE", orgId }),
 
   listRiskSignals: (projectId: string, orgId?: string) =>
     cfRequest<{ signals: unknown[] }>(`/projects/${projectId}/risk-signals`, { orgId }),
@@ -587,5 +591,8 @@ export const cloudflareApi = {
     cfRequest<{ message: unknown | null }>(`/dpr/${id}`, { orgId }),
   listDprDeliveryLog: (dprMessageId: string, orgId?: string) =>
     cfRequest<{ logs: unknown[] }>(`/dpr/${dprMessageId}/delivery-log`, { orgId }),
+
+  publishOutboxEvent: (input: { eventType: string; projectId?: string; payload?: Record<string, unknown> }, orgId?: string) =>
+    cfRequest<{ id: string }>("/outbox", { method: "POST", orgId, body: input }),
 };
 

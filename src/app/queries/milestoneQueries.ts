@@ -130,8 +130,17 @@ export function nextStatus(s: MilestoneStatus): MilestoneStatus {
   return s === "pending" ? "in_progress" : s === "in_progress" ? "completed" : "pending";
 }
 
-export async function deleteMilestone(client: TypedSupabaseClient, id: string): Promise<MQResult<{ ok: true }>> {
+export async function deleteMilestone(
+  client: TypedSupabaseClient,
+  id: string,
+  projectId?: string,
+): Promise<MQResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled() && projectId) {
+      const cf = await cloudflareApi.deleteMilestone(projectId, id);
+      if (!cf.ok) return { ok: false, error: cf.error || "Failed to delete milestone" };
+      return { ok: true, data: { ok: true } };
+    }
     const { error } = await client.from("milestones").delete().eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };
