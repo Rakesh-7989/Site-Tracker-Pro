@@ -10,8 +10,10 @@ import { Link } from "react-router-dom";
 
 import { Card, Icon, Badge, ProgressBar, Spinner } from "@/components/ui/atoms";
 import { useOrgSwitcher } from "./useOrgSwitcher";
-import { usePlanCaps } from "./usePlanCaps";
+import { buildPlanCapsFromPlan, usePlanCaps } from "./usePlanCaps";
+import { buildCloudflareQuotaRows } from "./useFeatureWithQuota";
 import { usageRollup, type QuotaRollup } from "@/app/queries/quotaQueries";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 const PLAN_LABELS: Record<string, string> = { basic: "Basic", pro: "Pro", business: "Business", enterprise: "Enterprise", custom: "Enterprise" };
 
@@ -68,6 +70,24 @@ export function QuotaGate({ resource, children, fallback }: QuotaGateProps): JSX
     setLoading(true);
     void (async () => {
       try {
+        if (isCloudflareBackendEnabled()) {
+          const res = await cloudflareApi.getOrgBilling(orgId);
+          if (cancelled) return;
+          if (!res.ok || !res.data?.organization) {
+            setRollup(null);
+            setLoading(false);
+            return;
+          }
+          const sub = res.data.subscription as { status?: unknown; trial_ends_at?: unknown } | null;
+          const trialFallback = res.data.organization.trial_ends_at
+            ? { status: "trial", trial_ends_at: res.data.organization.trial_ends_at }
+            : null;
+          const planCaps = buildPlanCapsFromPlan(res.data.organization.plan || "basic", sub ?? trialFallback);
+          const rows = buildCloudflareQuotaRows(planCaps.caps, res.data.counts);
+          setRollup(usageRollup(rows));
+          setLoading(false);
+          return;
+        }
         const mod = await import("@/lib/supabase/supabase");
         const client = await (mod as { getSupabaseClient: () => Promise<import("@/lib/supabase/db").TypedSupabaseClient> }).getSupabaseClient();
         if (!client) { if (!cancelled) { setRollup(null); setLoading(false); } return; }

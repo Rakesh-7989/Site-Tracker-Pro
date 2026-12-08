@@ -17,11 +17,37 @@
 import { useEffect, useState } from "react";
 
 import { useOrgSwitcher } from "./useOrgSwitcher";
-import { hasPlanCap, type PlanFeature } from "./planCaps";
+import { hasPlanCap, planLimit, type PlanFeature } from "./planCaps";
+import { buildPlanCapsFromPlan } from "./usePlanCaps";
 import { fetchOrgQuota } from "@/app/queries/quotaQueries";
 import type { QuotaRow, QuotaRollup } from "@/app/queries/quotaQueries";
 import { atQuota as queryAtQuota, usageRollup } from "@/app/queries/quotaQueries";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
+export function buildCloudflareQuotaRows(
+  caps: Record<string, unknown>,
+  counts: { projects: number; members: number },
+): QuotaRow[] {
+  const usersMax = planLimit(caps, "users_max");
+  const projectsMax = planLimit(caps, "projects_max") ?? planLimit(caps, "projects_ceiling");
+  const usersCount = Number(counts?.members ?? 0);
+  const projectsCount = Number(counts?.projects ?? 0);
+  return [
+    {
+      resource: "users",
+      currentCount: usersCount,
+      maxAllowed: usersMax,
+      atQuota: usersMax !== null && usersCount >= usersMax,
+    },
+    {
+      resource: "projects",
+      currentCount: projectsCount,
+      maxAllowed: projectsMax,
+      atQuota: projectsMax !== null && projectsCount >= projectsMax,
+    },
+  ];
+}
 
 async function getClient(): Promise<TypedSupabaseClient | null> {
   const mod = await import("../lib/supabase/supabase");
@@ -81,6 +107,45 @@ export function useFeatureWithQuota(feature: PlanFeature, resource?: "users" | "
     setState((prev) => ({ ...prev, loading: true }));
     void (async () => {
       try {
+        if (isCloudflareBackendEnabled()) {
+          const billingRes = await cloudflareApi.getOrgBilling(orgId);
+          if (cancelled) return;
+          if (!billingRes.ok || !billingRes.data?.organization) {
+            setState({
+              available: false, atQuota: false, planCap: false, quota: null,
+              rollup: {
+                users: { current: 0, max: null, pct: null, atQuota: false },
+                projects: { current: 0, max: null, pct: null, atQuota: false },
+                storage: { current: 0, max: null, pct: null, atQuota: false },
+                deliverables: { current: 0, max: null, pct: null, atQuota: false },
+                crm_leads: { current: 0, max: null, pct: null, atQuota: false },
+              },
+              loading: false,
+            });
+            return;
+          }
+          const sub = billingRes.data.subscription as { status?: unknown; trial_ends_at?: unknown } | null;
+          const trialFallback = billingRes.data.organization.trial_ends_at
+            ? { status: "trial", trial_ends_at: billingRes.data.organization.trial_ends_at }
+            : null;
+          const planCaps = buildPlanCapsFromPlan(billingRes.data.organization.plan || "basic", sub ?? trialFallback);
+          const hasPlan = hasPlanCap(planCaps.caps, feature);
+          const quotaRows = buildCloudflareQuotaRows(planCaps.caps, billingRes.data.counts);
+          const rollup = usageRollup(quotaRows);
+          const quotaRow: QuotaRow | null = quotaRows.find(r => r.resource === resource) ?? null;
+          const atQuota = resource ? (quotaRow ? queryAtQuota(quotaRow) : false) : false;
+          const available = hasPlan && !atQuota;
+
+          setState({
+            available,
+            atQuota,
+            planCap: hasPlan,
+            quota: quotaRow,
+            rollup,
+            loading: false,
+          });
+          return;
+        }
         const client = await getClient();
         if (!client) {
           setState({

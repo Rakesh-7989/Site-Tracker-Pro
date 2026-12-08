@@ -750,6 +750,15 @@ add("Vite manual chunks configured", vite.includes("manualChunks") && vite.inclu
   add("No .js/.jsx/.txt source files under src/", straySrc.length === 0, straySrc.slice(0, 5).join(", "));
 }
 
+// ── Cloudflare native architecture files ───────────────────────────────────
+const checkFile = path => add(`Required file: ${path}`, existsSync(join(root, path)));
+[
+  "workers/api/src/index.ts",
+  "workers/api/wrangler.jsonc",
+  "src/lib/api/cloudflareClient.ts",
+  "cloudflare/database/migrations/0019_schema_hardening.sql",
+].forEach(checkFile);
+
 const failures = checks.filter(c => !c.pass);
 for (const c of checks) {
   console.log(`${c.pass ? "PASS" : "FAIL"} ${c.name}${c.detail ? ` - ${c.detail}` : ""}`);

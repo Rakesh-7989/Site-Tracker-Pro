@@ -275,6 +275,35 @@ export const cloudflareStorage = {
   getFileUrl(key: string): string {
     return `${API_BASE}/storage/files/${key}`;
   },
+
+  async listFiles(opts: {
+    projectId?: string;
+    folder?: string;
+    orgId?: string;
+  }): Promise<{
+    ok: boolean;
+    files?: Array<{ key: string; name: string; size: number; uploadedAt: string | null }>;
+    error?: string;
+  }> {
+    const params = new URLSearchParams();
+    if (opts.projectId) params.set("project_id", opts.projectId);
+    if (opts.folder) params.set("folder", opts.folder);
+    const qs = params.toString();
+    const res = await cfRequest<{
+      files: Array<{ key: string; name: string; size: number; uploadedAt: string | null }>;
+    }>(`/storage/list${qs ? `?${qs}` : ""}`, { orgId: opts.orgId });
+    return res.ok
+      ? { ok: true, files: res.data?.files ?? [] }
+      : { ok: false, error: res.error };
+  },
+
+  async deleteFile(key: string, orgId?: string): Promise<{ ok: boolean; error?: string }> {
+    const res = await cfRequest<{ deleted?: string }>(
+      `/storage/files/${encodeURIComponent(key)}`,
+      { method: "DELETE", orgId },
+    );
+    return res.ok ? { ok: true } : { ok: false, error: res.error };
+  },
 };
 
 async function cfRequest<T>(
@@ -404,6 +433,19 @@ export const cloudflareApi = {
 
   listOrgMembers: (orgId: string) =>
     cfRequest<{ members: unknown[] }>(`/orgs/${orgId}/members`, { orgId }),
+  getOrgBilling: (orgId: string) =>
+    cfRequest<{
+      organization: {
+        id: string;
+        name: string;
+        plan: string;
+        billing_period?: string;
+        trial_ends_at?: string | null;
+      } | null;
+      subscription: Record<string, unknown> | null;
+      planPayments: unknown[];
+      counts: { projects: number; members: number };
+    }>(`/orgs/${orgId}/billing`, { orgId }),
 
   listVendors: (orgId?: string) => cfRequest<{ vendors: unknown[] }>("/vendors", { orgId }),
   createVendor: (input: { name: string; contactPerson?: string; phone?: string; email?: string; gstin?: string; category?: string }, orgId?: string) =>

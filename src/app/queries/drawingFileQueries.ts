@@ -105,6 +105,21 @@ export interface DrawingFileRef {
 /** List files inside a drawing's folder. */
 export async function listDrawingFiles(client: any, projectId: string, drawingId: string): Promise<Result<DrawingFileRef[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareStorage.listFiles({
+        projectId,
+        folder: drawingFolder(projectId, drawingId),
+      });
+      if (!cf.ok) return { ok: false, error: cf.error || "Failed to list files" };
+      const refs: DrawingFileRef[] = (cf.files ?? [])
+        .map(f => ({
+          name: f.name,
+          size: Number(f.size ?? 0),
+          updatedAt: f.uploadedAt ?? null,
+        }))
+        .filter(f => f.name && !f.name.startsWith("."));
+      return ok(refs);
+    }
     const { data, error } = await client
       .storage
       .from(DRAWING_BUCKET)
@@ -150,6 +165,13 @@ export async function uploadDrawingFile(
 /** Delete one or many drawing files by storage path(s). */
 export async function deleteDrawingFiles(client: any, paths: string[]): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      for (const path of paths) {
+        const cf = await cloudflareStorage.deleteFile(path);
+        if (!cf.ok) return { ok: false, error: cf.error || "Failed to delete file" };
+      }
+      return ok({ ok: true });
+    }
     const { error } = await client.storage.from(DRAWING_BUCKET).remove(paths);
     if (error) return dbe(error);
     return ok({ ok: true });

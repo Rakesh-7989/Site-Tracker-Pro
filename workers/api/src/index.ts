@@ -22,10 +22,11 @@ import {
   assertStorageReadAccess,
   buildTenantStorageKey,
   isAllowedUploadFile,
+  sanitizeSegment,
   signStorageUrlToken,
   verifyStorageUrlToken,
 } from "./middleware/storageAuth";
-import { assertProjectOwnerOrg } from "./repositories/projectAccess";
+import { assertProjectOwnerOrg, assertProjectReadable } from "./repositories/projectAccess";
 import { PaymentSettlementRepository, type RazorpayWebhookPayload } from "./repositories/paymentSettlementRepository";
 import { ProjectRepository } from "./repositories/projectRepository";
 import { SiteOpsRepository } from "./repositories/siteOpsRepository";
@@ -744,6 +745,36 @@ export default {
         const sig = await signStorageUrlToken(jwtSecret, body.key, ctx.orgId, exp);
         const signedPath = `/api/storage/files/${encodeURIComponent(body.key)}?org_id=${encodeURIComponent(ctx.orgId)}&exp=${exp}&sig=${sig}`;
         return json({ ok: true, signedPath, exp });
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // GET /api/storage/list
+    if (url.pathname === "/api/storage/list" && request.method === "GET") {
+      const auth = await authenticateRequest(request);
+      if (!auth) return json({ ok: false, error: "authentication required" }, 401);
+      const orgId = request.headers.get("X-Org-Id") || url.searchParams.get("org_id") || auth.org_id;
+      if (!orgId) return json({ ok: false, error: "org_id required" }, 400);
+      try {
+        const ctx = await assertTenantContext(env.DB, auth.sub, orgId);
+        const project_id = url.searchParams.get("project_id");
+        const folder = url.searchParams.get("folder");
+        if (project_id) {
+          await assertProjectReadable(env.DB, ctx, project_id);
+        }
+        const prefix = `orgs/${ctx.orgId}/${project_id ? `projects/${sanitizeSegment(project_id, "project")}/` : ""}${folder ? `${sanitizeSegment(folder, "uploads")}/` : ""}`;
+        const listed = await env.STORAGE.list({ prefix, limit: 100 });
+        return json({
+          ok: true,
+          files: listed.objects.map((o) => ({
+            key: o.key,
+            name: o.key.split("/").pop() || o.key,
+            size: o.size,
+            uploadedAt: o.uploaded?.toISOString?.() ?? null,
+          })),
+        });
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);

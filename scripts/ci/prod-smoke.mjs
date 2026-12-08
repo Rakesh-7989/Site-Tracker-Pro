@@ -67,5 +67,14 @@ try {
   else bad(`signup EF returned ${r.status} ${JSON.stringify(j).slice(0, 80)}`);
 } catch (e) { bad(`signup EF unreachable: ${e.message}`); }
 
+// 4. Cloudflare Worker /api/health (non-breaking probe)
+const CF_API = (process.env.CLOUDFLARE_API_URL || "https://sitetrack-api.boyapatirakesh-mahespaddy.workers.dev").replace(/\/+$/, "");
+try {
+  const r = await fetch(`${CF_API}/api/health`);
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 200 && j.status === "healthy") ok(`Cloudflare Worker /api/health OK (${r.status})`);
+  else console.warn(`  ⚠️ Cloudflare Worker /api/health non-healthy (${r.status} ${JSON.stringify(j).slice(0, 80)})`);
+} catch (e) { console.warn(`  ⚠️ Cloudflare Worker /api/health unreachable: ${e.message}`); }
+
 console.log(`\n📊 Smoke: ${pass} passed · ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);
