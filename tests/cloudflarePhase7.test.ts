@@ -45,6 +45,11 @@ function createPhase7MockD1(state: Phase7MockState): D1Database {
             const ch = state.channels.find((c) => c.id === channelId && c.org_id === orgId);
             return (ch ? { id: ch.id } : null) as T;
           }
+          if (q.includes("FROM chat_messages WHERE id = ? AND org_id = ? AND channel_id = ?")) {
+            const [msgId, orgId, channelId] = args as [string, string, string];
+            const msg = state.messages.find((m) => m.id === msgId && m.org_id === orgId && m.channel_id === channelId);
+            return (msg ? { id: msg.id } : null) as T;
+          }
           return null as T;
         },
         async all() {

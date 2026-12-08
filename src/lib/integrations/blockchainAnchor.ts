@@ -1,4 +1,4 @@
-const SUPPORTED_NETWORKS = ["polygon-mumbai", "polygon-mainnet"];
+const SUPPORTED_NETWORKS = ["polygon-amoy", "polygon-mainnet"];
 
 interface AuditRow {
   id?: string;

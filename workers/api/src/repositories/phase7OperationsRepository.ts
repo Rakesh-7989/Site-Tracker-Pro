@@ -295,6 +295,15 @@ export class Phase7OperationsRepository {
     if (!body || body.length > 4000) {
       throw new Error("Message body must be 1-4000 characters");
     }
+    if (input.parentId) {
+      const parent = await this.db
+        .prepare(`SELECT id FROM chat_messages WHERE id = ? AND org_id = ? AND channel_id = ?`)
+        .bind(input.parentId, ctx.orgId, channelId)
+        .first<{ id: string }>();
+      if (!parent) {
+        throw new TenantSecurityError("Parent chat message not found in this channel.");
+      }
+    }
     await this.db
       .prepare(
         `INSERT INTO chat_messages (id, org_id, channel_id, parent_id, sender_id, sender_name, body, mentions)
@@ -314,8 +323,8 @@ export class Phase7OperationsRepository {
 
     if (input.parentId) {
       await this.db
-        .prepare(`UPDATE chat_messages SET reply_count = reply_count + 1 WHERE id = ? AND org_id = ?`)
-        .bind(input.parentId, ctx.orgId)
+        .prepare(`UPDATE chat_messages SET reply_count = reply_count + 1 WHERE id = ? AND org_id = ? AND channel_id = ?`)
+        .bind(input.parentId, ctx.orgId, channelId)
         .run();
     }
     return { id: input.id };

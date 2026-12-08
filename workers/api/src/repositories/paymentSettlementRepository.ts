@@ -68,8 +68,17 @@ export class PaymentSettlementRepository {
   async settleWebhook(
     parsed: RazorpayWebhookPayload,
     eventId = ""
-  ): Promise<{ ok: boolean; status?: string; already_paid?: boolean; ignored?: boolean; invoice_id?: string; plan?: boolean; message?: string }> {
+  ): Promise<{ ok: boolean; action?: string; status?: string; already_paid?: boolean; ignored?: boolean; invoice_id?: string; plan?: boolean; message?: string }> {
     const eventType = parsed.event || "";
+    if (eventId) {
+      const dedupRes = await this.db
+        .prepare(`INSERT OR IGNORE INTO razorpay_webhook_events (event_id, event_type) VALUES (?, ?)`)
+        .bind(eventId, eventType || null)
+        .run();
+      if ((dedupRes.meta?.changes ?? 0) === 0) {
+        return { ok: true, action: "duplicate_ignored" };
+      }
+    }
     const payload = parsed.payload || {};
     const paymentLinkEntity = payload.payment_link?.entity;
     const paymentEntity = payload.payment?.entity;
@@ -140,43 +149,10 @@ export class PaymentSettlementRepository {
     ).toISOString();
     const reference = paymentLinkId && paymentLinkId !== "null" && paymentLinkId !== "undefined" ? paymentLinkId : ppId;
 
-    const settleRes = await this.db
-      .prepare(`UPDATE plan_payments SET status = 'paid', paid_at = ? WHERE id = ? AND status = 'pending'`)
-      .bind(now, ppId)
-      .run();
-    if ((settleRes.meta?.changes ?? 0) === 0) {
-      return { ok: true, already_paid: true };
-    }
-
-    await this.db
-      .prepare(`UPDATE organizations SET plan = ?, billing_period = ?, updated_at = datetime('now') WHERE id = ?`)
-      .bind(pay.plan, pay.period, pay.org_id)
-      .run();
-
     const existingSub = await this.db
       .prepare(`SELECT id FROM subscriptions WHERE org_id = ?`)
       .bind(pay.org_id)
       .first<{ id: string }>();
-
-    if (existingSub?.id) {
-      await this.db
-        .prepare(
-          `UPDATE subscriptions
-           SET plan = ?, status = 'active', provider = 'razorpay', billing_period = ?,
-               current_period_start = ?, current_period_end = ?, updated_at = datetime('now')
-           WHERE id = ?`
-        )
-        .bind(pay.plan, pay.period, now, periodEnd, existingSub.id)
-        .run();
-    } else {
-      await this.db
-        .prepare(
-          `INSERT INTO subscriptions (id, org_id, plan, status, provider, billing_period, current_period_start, current_period_end)
-           VALUES (?, ?, ?, 'active', 'razorpay', ?, ?, ?)`
-        )
-        .bind(`sub_${crypto.randomUUID()}`, pay.org_id, pay.plan, pay.period, now, periodEnd)
-        .run();
-    }
 
     const chargedPaise = Number.isFinite(Number(paymentEntity?.amount)) ? Number(paymentEntity?.amount) : pay.amount_paise;
     const gstPaise = chargedPaise > 0 ? chargedPaise - Math.round(chargedPaise / (1 + GST_RATE)) : 0;
@@ -186,38 +162,69 @@ export class PaymentSettlementRepository {
       .bind(pay.org_id, reference)
       .first<{ id: string }>();
 
+    const batchStmts: D1PreparedStatement[] = [
+      this.db
+        .prepare(`UPDATE plan_payments SET status = 'paid', paid_at = ? WHERE id = ? AND status = 'pending'`)
+        .bind(now, ppId),
+      this.db
+        .prepare(`UPDATE organizations SET plan = ?, billing_period = ?, updated_at = datetime('now') WHERE id = ?`)
+        .bind(pay.plan, pay.period, pay.org_id),
+      existingSub?.id
+        ? this.db
+            .prepare(
+              `UPDATE subscriptions
+               SET plan = ?, status = 'active', provider = 'razorpay', billing_period = ?,
+                   current_period_start = ?, current_period_end = ?, updated_at = datetime('now')
+               WHERE id = ?`
+            )
+            .bind(pay.plan, pay.period, now, periodEnd, existingSub.id)
+        : this.db
+            .prepare(
+              `INSERT INTO subscriptions (id, org_id, plan, status, provider, billing_period, current_period_start, current_period_end)
+               VALUES (?, ?, ?, 'active', 'razorpay', ?, ?, ?)`
+            )
+            .bind(`sub_${crypto.randomUUID()}`, pay.org_id, pay.plan, pay.period, now, periodEnd),
+    ];
+
     if (!existingHistory) {
-      await this.db
-        .prepare(
-          `INSERT INTO billing_history (id, org_id, provider, external_id, amount, currency, gst, status, paid_at, receipt_no, payload)
-           VALUES (?, ?, 'razorpay', ?, ?, 'INR', ?, 'succeeded', ?, ?, ?)`
-        )
-        .bind(
-          `bh_${crypto.randomUUID()}`,
-          pay.org_id,
-          reference,
-          chargedPaise,
-          gstPaise,
-          now,
-          reference,
-          JSON.stringify({ plan: pay.plan, period: pay.period, source: "plan_upgrade", event: eventType })
-        )
-        .run();
+      batchStmts.push(
+        this.db
+          .prepare(
+            `INSERT INTO billing_history (id, org_id, provider, external_id, amount, currency, gst, status, paid_at, receipt_no, payload)
+             VALUES (?, ?, 'razorpay', ?, ?, 'INR', ?, 'succeeded', ?, ?, ?)`
+          )
+          .bind(
+            `bh_${crypto.randomUUID()}`,
+            pay.org_id,
+            reference,
+            chargedPaise,
+            gstPaise,
+            now,
+            reference,
+            JSON.stringify({ plan: pay.plan, period: pay.period, source: "plan_upgrade", event: eventType })
+          )
+      );
     }
 
-    await this.db
-      .prepare(
-        `INSERT INTO audit_log_v2 (id, org_id, action, resource, resource_id, after, message)
-         VALUES (?, ?, 'PAYMENT', 'subscription', ?, ?, ?)`
-      )
-      .bind(
-        `aud_${crypto.randomUUID()}`,
-        pay.org_id,
-        pay.org_id,
-        JSON.stringify({ plan: pay.plan, period: pay.period, amount_paise: chargedPaise, reference }),
-        `Org subscription activated by payment: ${pay.org_id} -> ${pay.plan} (${pay.period})`
-      )
-      .run();
+    batchStmts.push(
+      this.db
+        .prepare(
+          `INSERT INTO audit_log_v2 (id, org_id, action, resource, resource_id, after, message)
+           VALUES (?, ?, 'PAYMENT', 'subscription', ?, ?, ?)`
+        )
+        .bind(
+          `aud_${crypto.randomUUID()}`,
+          pay.org_id,
+          pay.org_id,
+          JSON.stringify({ plan: pay.plan, period: pay.period, amount_paise: chargedPaise, reference }),
+          `Org subscription activated by payment: ${pay.org_id} -> ${pay.plan} (${pay.period})`
+        )
+    );
+
+    const batchResults = await this.db.batch(batchStmts);
+    if ((batchResults[0]?.meta?.changes ?? 0) === 0) {
+      return { ok: true, already_paid: true };
+    }
 
     return { ok: true, status: "paid", plan: true };
   }

@@ -98,25 +98,37 @@ export interface DerivedIntelligence {
   needsIntervention: boolean;
 }
 
+/** Optional project metrics context for deriveIntelligence. */
+export interface DeriveIntelligenceContext {
+  midPointPassed?: boolean;
+  stagnantDays?: number;
+  labourEfficiency?: number;
+  spentAllocated?: number;
+  monthsElapsed?: number;
+  consumptionRate?: number;
+  milestoneProgress?: number;
+}
+
 /** Map a SiteUpdate + intelligence into DerivedIntelligence. */
 export function deriveIntelligence(
   update: SiteUpdate,
+  context: DeriveIntelligenceContext = {},
 ): DerivedIntelligence {
   // Build delay risk inputs from update data
   const delayInputs: DelayRiskInputs = {
     cumulativeProgress: update.progressPercent,
-    midPointPassed: /* computed from project timeline */ false,
-    stagnantDays: /* computed from last update delta */ 0,
-    labourEfficiency: /* computed from labour */ 85, // placeholder
+    midPointPassed: context.midPointPassed ?? false,
+    stagnantDays: context.stagnantDays ?? 0,
+    labourEfficiency: context.labourEfficiency ?? 85,
     materialVariance: /* computed from materials */ 0, // placeholder
     photosPerWeek: /* computed from photos count */ 2, // placeholder
   };
 
   // Build cost risk inputs from update data
   const costInputs: CostRiskInputs = {
-    spentAllocated: /* computed from project budget */ 0.4, // placeholder
-    monthsElapsed: /* project months */ 4, // placeholder
-    consumptionRate: /* actual vs planned */ 1.0, // placeholder
+    spentAllocated: context.spentAllocated ?? 0.4,
+    monthsElapsed: context.monthsElapsed ?? 4,
+    consumptionRate: context.consumptionRate ?? 1.0,
     wastagePct: /* material wastage */ 0, // placeholder
     overtimeTrend: /* overtime change */ 0, // placeholder
     logGaps: /* days without update */ 0, // placeholder
@@ -128,7 +140,7 @@ export function deriveIntelligence(
     lateDays: update.labour.late,
     halfDayCount: update.labour.halfDay,
     overtimeHours: update.labour.overtimeHours,
-    milestoneProgress: /* computed from project milestones */ 65, // placeholder
+    milestoneProgress: context.milestoneProgress ?? 65,
   };
 
   // Compute all intelligence

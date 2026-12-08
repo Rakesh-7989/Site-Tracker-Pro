@@ -95,6 +95,15 @@ function json(data: unknown, status = 200, extraHeaders: Record<string, string> 
   });
 }
 
+async function parseJsonBody<T>(req: Request): Promise<T | null> {
+  try {
+    return (await req.json()) as T;
+  } catch (err) {
+    if (err instanceof SyntaxError) return null;
+    throw err;
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -160,14 +169,15 @@ export default {
         if (!rl.allowed) {
           return json({ ok: false, error: "Too many registration attempts. Please try again later." }, 429);
         }
-        const body = (await request.json()) as {
+        const body = await parseJsonBody<{
           email?: string;
           password?: string;
           fullName?: string;
           orgName?: string;
           orgSlug?: string;
           orgType?: string;
-        };
+        }>(request);
+        if (!body) return json({ ok: false, error: "Invalid JSON body" }, 400);
 
         if (!body.email || !body.password || !body.orgName || !body.orgSlug) {
           return json({ ok: false, error: "Missing required fields" }, 400);
@@ -216,7 +226,8 @@ export default {
     // POST /api/auth/login
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
       try {
-        const body = (await request.json()) as { email?: string; password?: string };
+        const body = await parseJsonBody<{ email?: string; password?: string }>(request);
+        if (!body) return json({ ok: false, error: "Invalid JSON body" }, 400);
         if (!body.email || !body.password) {
           return json({ ok: false, error: "Email and password required" }, 400);
         }
@@ -313,7 +324,8 @@ export default {
     // POST /api/auth/magic-link (request single-use login link)
     if (url.pathname === "/api/auth/magic-link" && request.method === "POST") {
       try {
-        const body = (await request.json()) as { email?: string; redirectTo?: string };
+        const body = await parseJsonBody<{ email?: string; redirectTo?: string }>(request);
+        if (!body) return json({ ok: false, error: "Invalid JSON body" }, 400);
         const email = body.email?.toLowerCase().trim();
         if (!email) return json({ ok: false, error: "Email required" }, 400);
 
@@ -353,7 +365,10 @@ export default {
     // POST /api/auth/verify-magic-link
     if (url.pathname === "/api/auth/verify-magic-link" && request.method === "POST") {
       try {
-        const body = (await request.json()) as { token?: string };
+        const rl = await checkAuthRateLimit(env.CACHE, `verify-ml:${clientIp}`, 10, 300);
+        if (!rl.allowed) return json({ ok: false, error: "Too many verification attempts. Please try again later." }, 429);
+        const body = await parseJsonBody<{ token?: string }>(request);
+        if (!body) return json({ ok: false, error: "Invalid JSON body" }, 400);
         if (!body.token) return json({ ok: false, error: "Token required" }, 400);
 
         const data = await consumeOneTimeToken<{ userId: string; email: string }>(env.CACHE, "magic", body.token);
@@ -382,7 +397,7 @@ export default {
         );
         return json({
           ok: true,
-          user: { id: user.id, email: user.email, fullName: user.full_name },
+          user: { id: user.id, email: user.email, fullName: user.full_name, is_platform_admin: Boolean(user.is_platform_admin) },
           organizations: orgs.results || [],
           token: jwt,
         });
@@ -394,8 +409,11 @@ export default {
     // POST /api/auth/reset-password (request reset OR confirm with token + newPassword)
     if (url.pathname === "/api/auth/reset-password" && request.method === "POST") {
       try {
-        const body = (await request.json()) as { email?: string; token?: string; newPassword?: string };
+        const body = await parseJsonBody<{ email?: string; token?: string; newPassword?: string }>(request);
+        if (!body) return json({ ok: false, error: "Invalid JSON body" }, 400);
         if (body.token && body.newPassword) {
+          const rlConfirm = await checkAuthRateLimit(env.CACHE, `reset-pw-confirm:${clientIp}`, 10, 300);
+          if (!rlConfirm.allowed) return json({ ok: false, error: "Too many password reset attempts. Please try again later." }, 429);
           if (body.newPassword.length < 8) {
             return json({ ok: false, error: "Password must be at least 8 characters" }, 400);
           }
@@ -534,7 +552,8 @@ export default {
         if (!ctx.isAdmin) {
           return json({ ok: false, error: "Forbidden: Only organization admins can initiate plan upgrades." }, 403);
         }
-        const body = (await request.json()) as { plan?: "basic" | "pro" | "business"; period?: "monthly" | "annual" };
+        const body = await parseJsonBody<{ plan?: "basic" | "pro" | "business"; period?: "monthly" | "annual" }>(request);
+        if (!body) return json({ ok: false, error: "Invalid JSON body" }, 400);
         const plan = body.plan;
         const period = body.period || "monthly";
         if (!plan || !["basic", "pro", "business"].includes(plan)) {
@@ -611,14 +630,15 @@ export default {
         if (!rl.allowed) {
           return json({ ok: false, error: "Too many signup requests. Please try again later." }, 429);
         }
-        const body = (await request.json()) as {
+        const body = await parseJsonBody<{
           firmName?: string;
           contactName?: string;
           email?: string;
           phone?: string;
           plan?: string;
           message?: string;
-        };
+        }>(request);
+        if (!body) return json({ ok: false, error: "Invalid JSON body" }, 400);
         if (!body.firmName || !body.contactName || !body.email) {
           return json({ ok: false, error: "firmName, contactName, and email are required" }, 400);
         }
@@ -854,7 +874,8 @@ export default {
       if (request.method === "POST") {
         try {
           assertWriteRole(resolved.ctx);
-          const body = (await request.json()) as { name?: string; type?: string; budget?: number };
+          const body = await parseJsonBody<{ name?: string; type?: string; budget?: number }>(request);
+          if (!body) return json({ ok: false, error: "Invalid JSON body" }, 400);
           if (!body.name) return json({ ok: false, error: "name is required" }, 400);
           const id = `prj_${crypto.randomUUID()}`;
           await repo.createProject(resolved.ctx, { id, name: body.name, type: body.type || "construction", budget: body.budget });
@@ -1069,6 +1090,56 @@ export default {
           if (!updated) return json({ ok: false, error: "Quotation not found" }, 404);
           return json({ ok: true, id: quotationId });
         }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // GET /api/orgs/:orgId/billing
+    const orgBillingMatch = url.pathname.match(/^\/api\/orgs\/([^/]+)\/billing$/);
+    if (orgBillingMatch && request.method === "GET") {
+      const auth = await authenticateRequest(request);
+      if (!auth) return json({ ok: false, error: "authentication required" }, 401);
+      try {
+        const ctx = await assertTenantContext(env.DB, auth.sub, orgBillingMatch[1]);
+        const [organization, subscription, planPaymentsRes, projectCountRow, memberCountRow] = await Promise.all([
+          env.DB.prepare(
+            `SELECT id, slug, name, plan, org_type, billing_period, contact_email, created_at, updated_at
+             FROM organizations WHERE id = ?`
+          )
+            .bind(ctx.orgId)
+            .first(),
+          env.DB.prepare(
+            `SELECT id, org_id, plan, status, provider, billing_period, current_period_start, current_period_end, cancel_at_period_end, created_at, updated_at
+             FROM subscriptions WHERE org_id = ? ORDER BY created_at DESC LIMIT 1`
+          )
+            .bind(ctx.orgId)
+            .first(),
+          env.DB.prepare(
+            `SELECT id, org_id, plan, period, amount_paise, link_id, status, paid_at, created_at
+             FROM plan_payments WHERE org_id = ? ORDER BY created_at DESC LIMIT 25`
+          )
+            .bind(ctx.orgId)
+            .all(),
+          env.DB.prepare(`SELECT COUNT(*) AS count FROM projects WHERE org_id = ?`)
+            .bind(ctx.orgId)
+            .first<{ count: number }>(),
+          env.DB.prepare(`SELECT COUNT(*) AS count FROM org_members WHERE org_id = ? AND status != 'removed'`)
+            .bind(ctx.orgId)
+            .first<{ count: number }>(),
+        ]);
+
+        return json({
+          ok: true,
+          organization: organization || null,
+          subscription: subscription || null,
+          planPayments: planPaymentsRes.results || [],
+          counts: {
+            projects: Number(projectCountRow?.count ?? 0),
+            members: Number(memberCountRow?.count ?? 0),
+          },
+        });
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);

@@ -23,10 +23,18 @@ interface AuditMockState {
   auditLogs: Array<{ id: string; org_id: string; action: string; resource: string; resource_id: string }>;
   invoices: Array<{ id: string; total_amount: number; created_by: string; status: string }>;
   payments: Array<{ id: string; invoice_id: string; amount: number; method: string; reference_number: string; recorded_by: string }>;
+  razorpayWebhookEvents: string[];
 }
 
 function createAuditMockD1(state: AuditMockState): D1Database {
-  return {
+  const db = {
+    async batch(stmts: Array<{ run: () => Promise<D1Result> }>) {
+      const results: D1Result[] = [];
+      for (const s of stmts) {
+        results.push(await s.run());
+      }
+      return results;
+    },
     prepare(query: string) {
       let args: unknown[] = [];
       const stmt = {
@@ -135,6 +143,14 @@ function createAuditMockD1(state: AuditMockState): D1Database {
             state.payments.push({ id, invoice_id: invoiceId, amount, method: "razorpay", reference_number: ref, recorded_by: recordedBy });
             return { success: true, meta: { changes: 1 } };
           }
+          if (q.startsWith("INSERT OR IGNORE INTO razorpay_webhook_events")) {
+            const [eventId] = args as [string];
+            if (state.razorpayWebhookEvents.includes(eventId)) {
+              return { success: true, meta: { changes: 0 } };
+            }
+            state.razorpayWebhookEvents.push(eventId);
+            return { success: true, meta: { changes: 1 } };
+          }
           if (q.startsWith("UPDATE invoices SET status = ?")) {
             const [status, invoiceId] = args as [string, string];
             const inv = state.invoices.find((i) => i.id === invoiceId);
@@ -150,6 +166,7 @@ function createAuditMockD1(state: AuditMockState): D1Database {
       return stmt as unknown as D1PreparedStatement;
     },
   } as unknown as D1Database;
+  return db;
 }
 
 describe("Audit P0 Fixes (AUD-01, AUD-02, AUD-03)", () => {
@@ -188,6 +205,7 @@ describe("Audit P0 Fixes (AUD-01, AUD-02, AUD-03)", () => {
       auditLogs: [],
       invoices: [{ id: "inv_1", total_amount: 50000, created_by: "u_a", status: "unpaid" }],
       payments: [],
+      razorpayWebhookEvents: [],
     };
     db = createAuditMockD1(state);
   });
@@ -246,7 +264,9 @@ describe("Audit P0 Fixes (AUD-01, AUD-02, AUD-03)", () => {
     expect(state.auditLogs).toHaveLength(1);
 
     const retry = await repo.settleWebhook(payload, "evt_1");
-    expect(retry).toEqual({ ok: true, already_paid: true });
+    expect(retry).toEqual({ ok: true, action: "duplicate_ignored" });
+    const retryNewEvt = await repo.settleWebhook(payload, "evt_1_new");
+    expect(retryNewEvt).toEqual({ ok: true, already_paid: true });
     expect(state.billingHistory).toHaveLength(1);
   });
 
