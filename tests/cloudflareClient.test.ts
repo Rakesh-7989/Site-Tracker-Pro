@@ -67,4 +67,73 @@ describe("cloudflareClient toAppAuthSession", () => {
     expect(session.user.staffTier).toBe("owner");
     expect(session.activeOrgId).toBe("org_a");
   });
+
+  it("maps segment, projectMemberships, and capabilityOverrides when provided", () => {
+    const session = toAppAuthSession(
+      {
+        id: "usr_2",
+        email: "pm@sitetrackpro.in",
+        full_name: "Site PM",
+        is_platform_admin: 0,
+      },
+      [
+        {
+          id: "org_1",
+          slug: "arch-studio",
+          name: "Arch Studio",
+          plan: "pro",
+          role: "pm",
+          is_admin: 0,
+          segment: "architecture",
+        },
+        {
+          id: "org_2",
+          slug: "legacy-org",
+          name: "Legacy Org",
+          plan: "basic",
+          role: "pm",
+          is_admin: 0,
+          segment: "unknown_segment",
+        },
+      ],
+      "org_1",
+      {
+        projectMemberships: [
+          { project_id: "proj_1", role: "site_engineer" },
+          { projectId: "proj_2", role: "architect" },
+        ],
+        capabilityOverrides: [
+          { org_id: "org_1", capability: "dpr:approve", granted: 1 },
+          { orgId: "org_1", capability: "project:archive", granted: false },
+          { org_id: "org_1", capability: "not_a_real_cap", granted: true },
+        ],
+      },
+    );
+
+    expect(session.orgs[0]?.segment).toBe("architecture");
+    expect(session.orgs[1]?.segment).toBeNull();
+    expect(session.projectMemberships).toHaveLength(2);
+    expect(session.projectMemberships[0]).toMatchObject({
+      projectId: "proj_1",
+      role: "site_engineer",
+    });
+    expect(session.projectMemberships[1]).toMatchObject({
+      projectId: "proj_2",
+      role: "architect",
+    });
+    expect(session.capabilityOverrides).toEqual([
+      {
+        role: "pm",
+        capability: "dpr:approve",
+        mode: "grant",
+        orgId: "org_1",
+      },
+      {
+        role: "pm",
+        capability: "project:archive",
+        mode: "revoke",
+        orgId: "org_1",
+      },
+    ]);
+  });
 });

@@ -71,7 +71,8 @@
     "analyze": "ANALYZE=true vite build",
     "test": "npm run lint && npm run typecheck && npm run build && npm run smoke && npm run test:unit",
     "db:types": "node scripts/db/generate-db-types.mjs",
-    "test:rls:partners": "node scripts/tests/test-partner-collab-rls.mjs"
+    "test:rls:partners": "node scripts/tests/test-partner-collab-rls.mjs",
+    "cf:verify-d1": "node scripts/cloudflare/verify-d1-schema.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",

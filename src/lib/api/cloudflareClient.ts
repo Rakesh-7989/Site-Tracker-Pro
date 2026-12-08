@@ -5,7 +5,9 @@
  * (Auth, D1, R2 Storage, Razorpay) with seamless fallback support.
  */
 
-import { isIdentityRole, type IdentityRole } from "@/auth/roles";
+import { isIdentityRole, isProjectTierRole, isProjectType, type IdentityRole, type ProjectTierRole, type ProjectType } from "@/auth/roles";
+import { isCapability, type Capability } from "@/auth/capabilities";
+import { isCompanySegment } from "@/auth/segmentConfig";
 
 export const CLOUDFLARE_API_DEFAULT_URL = "https://sitetrack-api.boyapatirakesh-mahespaddy.workers.dev/api";
 export const CF_AUTH_EVENT = "sitetrack-cf-auth-change";
@@ -52,6 +54,25 @@ export interface CfOrgPayload {
   plan: string;
   role: string;
   is_admin: boolean | number;
+  segment?: string | null;
+}
+
+export interface CfProjectMembershipPayload {
+  project_id?: string;
+  projectId?: string;
+  role?: string;
+  project_name?: string;
+  projectName?: string;
+  project_type?: string;
+  projectType?: string;
+}
+
+export interface CfCapabilityOverridePayload {
+  org_id?: string | null;
+  orgId?: string | null;
+  role?: string;
+  capability?: string;
+  granted?: boolean | number;
 }
 
 export interface AuthSession {
@@ -155,7 +176,14 @@ export const cloudflareAuth = {
     }
   },
 
-  async me(): Promise<{ ok: boolean; user?: AuthSession["user"]; organizations?: AuthSession["organizations"]; error?: string }> {
+  async me(): Promise<{
+    ok: boolean;
+    user?: AuthSession["user"];
+    organizations?: AuthSession["organizations"];
+    projectMemberships?: CfProjectMembershipPayload[];
+    capabilityOverrides?: CfCapabilityOverridePayload[];
+    error?: string;
+  }> {
     const token = this.getToken();
     if (!token) return { ok: false, error: "No active session" };
 
@@ -163,9 +191,22 @@ export const cloudflareAuth = {
       const res = await fetch(`${API_BASE}/auth/me`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json() as { ok: boolean; user?: AuthSession["user"]; organizations?: AuthSession["organizations"]; error?: string };
+      const data = await res.json() as {
+        ok: boolean;
+        user?: AuthSession["user"];
+        organizations?: AuthSession["organizations"];
+        projectMemberships?: CfProjectMembershipPayload[];
+        capabilityOverrides?: CfCapabilityOverridePayload[];
+        error?: string;
+      };
       if (!res.ok || !data.ok) return { ok: false, error: data.error || "Session invalid" };
-      return { ok: true, user: data.user, organizations: data.organizations };
+      return {
+        ok: true,
+        user: data.user,
+        organizations: data.organizations,
+        projectMemberships: data.projectMemberships,
+        capabilityOverrides: data.capabilityOverrides,
+      };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
@@ -187,13 +228,17 @@ export function toAppAuthSession(
   user: CfUserPayload,
   organizations: CfOrgPayload[],
   preferredOrgId?: string | null,
+  extras?: {
+    projectMemberships?: CfProjectMembershipPayload[];
+    capabilityOverrides?: CfCapabilityOverridePayload[];
+  },
 ): import("@/auth/types").AuthSession {
   const isStaff = Boolean(user.is_platform_admin);
   const orgs: import("@/auth/types").OrgMembership[] = organizations.map((o) => ({
     orgId: o.id,
     orgName: o.name,
     orgSlug: o.slug,
-    segment: null,
+    segment: isCompanySegment(o.segment) ? o.segment : null,
     isAdmin: Boolean(o.is_admin),
     joinedAt: new Date(0).toISOString(),
     status: "active",
@@ -212,6 +257,32 @@ export function toAppAuthSession(
         ? activeRole
         : "pm";
 
+  const projectMemberships: import("@/auth/types").ProjectMembership[] = (extras?.projectMemberships ?? [])
+    .filter((pm) => Boolean(pm.projectId ?? pm.project_id))
+    .map((pm) => {
+      const projectId = (pm.projectId ?? pm.project_id)!;
+      const role: ProjectTierRole = isProjectTierRole(pm.role) ? pm.role : "site_engineer";
+      const rawType = pm.projectType ?? pm.project_type;
+      const projectType: ProjectType = isProjectType(rawType) ? rawType : "construction";
+      return {
+        projectId,
+        projectName: pm.projectName ?? pm.project_name ?? "",
+        projectType,
+        role,
+        assignedAt: new Date(0).toISOString(),
+        removedAt: null,
+      };
+    });
+
+  const capabilityOverrides: import("@/auth/types").CapabilityOverride[] = (extras?.capabilityOverrides ?? [])
+    .filter((co): co is CfCapabilityOverridePayload & { capability: Capability } => isCapability(co.capability))
+    .map((co) => ({
+      role: isIdentityRole(co.role) ? co.role : identityRole,
+      capability: co.capability,
+      mode: (co.granted === undefined ? true : Boolean(co.granted)) ? "grant" : "revoke",
+      orgId: co.orgId !== undefined ? co.orgId : (co.org_id !== undefined ? co.org_id : null),
+    }));
+
   return {
     user: {
       id: user.id,
@@ -226,8 +297,8 @@ export function toAppAuthSession(
     },
     orgs,
     activeOrgId,
-    projectMemberships: [],
-    capabilityOverrides: [],
+    projectMemberships,
+    capabilityOverrides,
   };
 }
 
@@ -618,5 +689,42 @@ export const cloudflareApi = {
     cfRequest<{ branding: Record<string, unknown> | null }>(`/orgs/${orgId}/branding`, { orgId }),
   updateOrgBranding: (orgId: string, patch: Record<string, unknown>) =>
     cfRequest<{ ok: boolean }>(`/orgs/${orgId}/branding`, { method: "PATCH", orgId, body: patch }),
+
+  getProjectSpatialHierarchy: (projectId: string, orgId?: string) =>
+    cfRequest<{
+      hierarchy?: {
+        sites?: unknown[];
+        buildings?: unknown[];
+        floors?: unknown[];
+        zones?: unknown[];
+        rooms?: unknown[];
+      };
+      sites?: unknown[];
+      buildings?: unknown[];
+      floors?: unknown[];
+      zones?: unknown[];
+      rooms?: unknown[];
+    }>(`/projects/${projectId}/spatial-hierarchy`, { orgId }),
+  createSpatialNode: (
+    projectId: string,
+    level: "site" | "building" | "floor" | "zone" | "room",
+    input: Record<string, unknown>,
+    orgId?: string,
+  ) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/spatial/${level}`, {
+      method: "POST",
+      orgId,
+      body: input,
+    }),
+  deleteSpatialNode: (
+    projectId: string,
+    level: "site" | "building" | "floor" | "zone" | "room",
+    nodeId: string,
+    orgId?: string,
+  ) =>
+    cfRequest<{ deleted: boolean }>(`/projects/${projectId}/spatial/${level}/${nodeId}`, {
+      method: "DELETE",
+      orgId,
+    }),
 };
 

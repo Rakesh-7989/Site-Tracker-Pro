@@ -46,6 +46,7 @@ import {
   type RaBillStatus,
   type RfiStatus,
   type ShiftName,
+  type SpatialLevel,
 } from "./repositories/phase8SiteControlsRepository";
 
 export interface Env {
@@ -301,16 +302,39 @@ export default {
 
       if (!user) return json({ ok: false, error: "User not found" }, 404);
 
-      const orgs = await env.DB.prepare(
-        `SELECT o.id, o.slug, o.name, o.plan, om.role, om.is_admin
-         FROM organizations o
-         JOIN org_members om ON om.org_id = o.id
-         WHERE om.profile_id = ? AND om.status = 'active'`
-      )
-        .bind(claims.sub)
-        .all();
+      const [orgs, projectMemberships, capabilityOverrides] = await Promise.all([
+        env.DB.prepare(
+          `SELECT o.id, o.slug, o.name, o.plan, om.role, om.is_admin
+           FROM organizations o
+           JOIN org_members om ON om.org_id = o.id
+           WHERE om.profile_id = ? AND om.status = 'active'`
+        )
+          .bind(claims.sub)
+          .all(),
+        env.DB.prepare(
+          `SELECT project_id, role
+           FROM project_members
+           WHERE profile_id = ? AND removed_at IS NULL`
+        )
+          .bind(claims.sub)
+          .all(),
+        env.DB.prepare(
+          `SELECT id, org_id, role, capability, mode
+           FROM role_capability_overrides
+           WHERE org_id IS NULL
+              OR org_id IN (SELECT org_id FROM org_members WHERE profile_id = ? AND status = 'active')`
+        )
+          .bind(claims.sub)
+          .all(),
+      ]);
 
-      return json({ ok: true, user, organizations: orgs.results || [] });
+      return json({
+        ok: true,
+        user,
+        organizations: orgs.results || [],
+        projectMemberships: projectMemberships.results || [],
+        capabilityOverrides: capabilityOverrides.results || [],
+      });
     }
 
     // POST /api/auth/logout (revokes current JWT in KV)
@@ -1994,7 +2018,7 @@ export default {
       /^\/api\/access-requests\/[^/]+\/(approve|reject)$/.test(url.pathname) ||
       url.pathname === "/api/dpr" ||
       /^\/api\/dpr\/[^/]+(\/delivery-log)?$/.test(url.pathname) ||
-      /^\/api\/projects\/[^/]+\/(rfi|change-orders|ra-bills|corrective-actions|shifts|issues|time-entries|deliverables|members|access-requests|partners)(\/|$)/.test(url.pathname)
+      /^\/api\/projects\/[^/]+\/(rfi|change-orders|ra-bills|corrective-actions|shifts|issues|time-entries|deliverables|members|access-requests|partners|spatial)(\/|$)/.test(url.pathname)
     ) {
       const tenant = await requireTenantContext();
       if ("errorResponse" in tenant) return tenant.errorResponse;
@@ -2315,6 +2339,32 @@ export default {
           if (partnerId && request.method === "DELETE") {
             const revoked = await sc8.revokePartnerOrg(ctx, projectId, partnerId);
             return json({ ok: true, revoked });
+          }
+        }
+
+        const spatialMatch = url.pathname.match(/^\/api\/projects\/([^/]+)\/spatial(?:\/([^/]+)\/([^/]+))?$/);
+        if (spatialMatch) {
+          const [, projectId, levelRaw, nodeId] = spatialMatch;
+          const isValidSpatialLevel = (val: unknown): val is SpatialLevel =>
+            val === "site" || val === "building" || val === "floor" || val === "zone" || val === "room";
+
+          if (!levelRaw && !nodeId && request.method === "GET") {
+            return json({ ok: true, ...(await sc8.getProjectSpatialHierarchy(ctx, projectId)) });
+          }
+          if (!levelRaw && !nodeId && request.method === "POST") {
+            const body = await parseJsonBody<Record<string, unknown>>(request);
+            if (!body || !isValidSpatialLevel(body.level)) {
+              return json({ ok: false, error: "valid level (site, building, floor, zone, room) required" }, 400);
+            }
+            const created = await sc8.createSpatialNode(ctx, projectId, body.level, body);
+            return json({ ok: true, ...created }, 201);
+          }
+          if (levelRaw && nodeId && request.method === "DELETE") {
+            if (!isValidSpatialLevel(levelRaw)) {
+              return json({ ok: false, error: "valid level (site, building, floor, zone, room) required" }, 400);
+            }
+            const deleted = await sc8.deleteSpatialNode(ctx, projectId, levelRaw, nodeId);
+            return json({ ok: true, deleted });
           }
         }
 

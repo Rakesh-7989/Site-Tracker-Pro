@@ -37,6 +37,8 @@ jobs:
       - run: npm run smoke
       - name: Validate Cloudflare D1 local migrations
         run: npx wrangler d1 migrations apply sitetrack-production --local --config workers/api/wrangler.jsonc
+      - name: Verify Cloudflare D1 schema
+        run: npm run cf:verify-d1
       # Pre-flight check: verify whether live DB is actually reachable
       - name: Verify DB connectivity
         id: db-check

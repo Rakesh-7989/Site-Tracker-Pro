@@ -10,7 +10,7 @@
 // when a location is selected in the spatial hierarchy navigator.
 //
 // URL: /projects/:id/:tab?  (defaults to overview)
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 
 import { useAuth, resolveCapabilities, resolveOrgSegments } from "@/auth";
@@ -25,48 +25,49 @@ import { useLocationContext } from "@/hooks/useLocationContext";
 import { visibleTabs, tabModuleId, DEFAULT_TAB, REAL_TABS, TAB_CATALOG, PARTNER_VIEWER_ALLOWED_TABS, PARTNER_CONTRIBUTOR_ALLOWED_TABS } from "./tabs-config";
 import { PartnerScopeProvider } from "./PartnerScopeContext";
 import { OverviewTab } from "./tabs/OverviewTab";
-import { TeamTab } from "./tabs/TeamTab";
-import { PartnersTab } from "./tabs/PartnersTab";
 import { RequestProjectAccess } from "./RequestProjectAccess";
-import { MilestonesTab } from "./tabs/MilestonesTab";
-import { TasksTab } from "./tabs/TasksTab";
-import { UpdatesTab } from "./tabs/UpdatesTab";
-import { IssuesTab } from "./tabs/IssuesTab";
-import { MaterialsTab } from "./tabs/MaterialsTab";
-import { SafetyTab } from "./tabs/SafetyTab";
-import { InspectionsTab } from "./tabs/InspectionsTab";
-import { PunchTab } from "./tabs/PunchTab";
-import { AttendanceTab } from "./tabs/AttendanceTab";
-import { POsTab } from "./tabs/POsTab";
-import { InvoicesTab } from "./tabs/InvoicesTab";
-import { BudgetTab } from "./tabs/BudgetTab";
-import { RaBillsTab } from "./tabs/RaBillsTab";
-import { LedgerTab } from "./tabs/LedgerTab";
-import { DrawingsTab } from "./tabs/DrawingsTab";
-import { DrawingReviewTab } from "./tabs/DrawingReviewTab";
-import { RfiTab } from "./tabs/RfiTab";
-import { ChangeOrdersTab } from "./tabs/ChangeOrdersTab";
-import { EstimateTab } from "./tabs/EstimateTab";
-import { MapTab } from "./tabs/MapTab";
-import { BoqTab } from "./tabs/BoqTab";
-import { LabourTab } from "./tabs/LabourTab";
-import { ComplianceTab } from "./tabs/ComplianceTab";
-import { FieldOpsTab } from "./tabs/FieldOpsTab";
-import { GanttTab } from "./tabs/GanttTab";
-import { ApprovalsTab } from "./tabs/ApprovalsTab";
-import { MessagesTab } from "./tabs/MessagesTab";
-import { PhasesTab } from "./tabs/PhasesTab";
-import { TimeTab } from "./tabs/TimeTab";
-import { DeliverablesTab } from "./tabs/DeliverablesTab";
-import { ReviewRoundsTab } from "./tabs/ReviewRoundsTab";
-import { UtilizationTab } from "./tabs/UtilizationTab";
-import { BillingTab } from "./tabs/BillingTab";
-import { FfeTab } from "./tabs/FfeTab";
-import { StatutoryTab } from "./tabs/StatutoryTab";
-import { MoodBoardsTab } from "./tabs/MoodBoardsTab";
-import { RoomsTab } from "./tabs/RoomsTab";
-import { AuditTab } from "./tabs/AuditTab";
-import { ReportsTab } from "./tabs/ReportsTab";
+
+const TeamTab = lazy(() => import("./tabs/TeamTab").then(m => ({ default: m.TeamTab })));
+const PartnersTab = lazy(() => import("./tabs/PartnersTab").then(m => ({ default: m.PartnersTab })));
+const MilestonesTab = lazy(() => import("./tabs/MilestonesTab").then(m => ({ default: m.MilestonesTab })));
+const TasksTab = lazy(() => import("./tabs/TasksTab").then(m => ({ default: m.TasksTab })));
+const UpdatesTab = lazy(() => import("./tabs/UpdatesTab").then(m => ({ default: m.UpdatesTab })));
+const IssuesTab = lazy(() => import("./tabs/IssuesTab").then(m => ({ default: m.IssuesTab })));
+const MaterialsTab = lazy(() => import("./tabs/MaterialsTab").then(m => ({ default: m.MaterialsTab })));
+const SafetyTab = lazy(() => import("./tabs/SafetyTab").then(m => ({ default: m.SafetyTab })));
+const InspectionsTab = lazy(() => import("./tabs/InspectionsTab").then(m => ({ default: m.InspectionsTab })));
+const PunchTab = lazy(() => import("./tabs/PunchTab").then(m => ({ default: m.PunchTab })));
+const AttendanceTab = lazy(() => import("./tabs/AttendanceTab").then(m => ({ default: m.AttendanceTab })));
+const POsTab = lazy(() => import("./tabs/POsTab").then(m => ({ default: m.POsTab })));
+const InvoicesTab = lazy(() => import("./tabs/InvoicesTab").then(m => ({ default: m.InvoicesTab })));
+const BudgetTab = lazy(() => import("./tabs/BudgetTab").then(m => ({ default: m.BudgetTab })));
+const RaBillsTab = lazy(() => import("./tabs/RaBillsTab").then(m => ({ default: m.RaBillsTab })));
+const LedgerTab = lazy(() => import("./tabs/LedgerTab").then(m => ({ default: m.LedgerTab })));
+const DrawingsTab = lazy(() => import("./tabs/DrawingsTab").then(m => ({ default: m.DrawingsTab })));
+const DrawingReviewTab = lazy(() => import("./tabs/DrawingReviewTab").then(m => ({ default: m.DrawingReviewTab })));
+const RfiTab = lazy(() => import("./tabs/RfiTab").then(m => ({ default: m.RfiTab })));
+const ChangeOrdersTab = lazy(() => import("./tabs/ChangeOrdersTab").then(m => ({ default: m.ChangeOrdersTab })));
+const EstimateTab = lazy(() => import("./tabs/EstimateTab").then(m => ({ default: m.EstimateTab })));
+const MapTab = lazy(() => import("./tabs/MapTab").then(m => ({ default: m.MapTab })));
+const BoqTab = lazy(() => import("./tabs/BoqTab").then(m => ({ default: m.BoqTab })));
+const LabourTab = lazy(() => import("./tabs/LabourTab").then(m => ({ default: m.LabourTab })));
+const ComplianceTab = lazy(() => import("./tabs/ComplianceTab").then(m => ({ default: m.ComplianceTab })));
+const FieldOpsTab = lazy(() => import("./tabs/FieldOpsTab").then(m => ({ default: m.FieldOpsTab })));
+const GanttTab = lazy(() => import("./tabs/GanttTab").then(m => ({ default: m.GanttTab })));
+const ApprovalsTab = lazy(() => import("./tabs/ApprovalsTab").then(m => ({ default: m.ApprovalsTab })));
+const MessagesTab = lazy(() => import("./tabs/MessagesTab").then(m => ({ default: m.MessagesTab })));
+const PhasesTab = lazy(() => import("./tabs/PhasesTab").then(m => ({ default: m.PhasesTab })));
+const TimeTab = lazy(() => import("./tabs/TimeTab").then(m => ({ default: m.TimeTab })));
+const DeliverablesTab = lazy(() => import("./tabs/DeliverablesTab").then(m => ({ default: m.DeliverablesTab })));
+const ReviewRoundsTab = lazy(() => import("./tabs/ReviewRoundsTab").then(m => ({ default: m.ReviewRoundsTab })));
+const UtilizationTab = lazy(() => import("./tabs/UtilizationTab").then(m => ({ default: m.UtilizationTab })));
+const BillingTab = lazy(() => import("./tabs/BillingTab").then(m => ({ default: m.BillingTab })));
+const FfeTab = lazy(() => import("./tabs/FfeTab").then(m => ({ default: m.FfeTab })));
+const StatutoryTab = lazy(() => import("./tabs/StatutoryTab").then(m => ({ default: m.StatutoryTab })));
+const MoodBoardsTab = lazy(() => import("./tabs/MoodBoardsTab").then(m => ({ default: m.MoodBoardsTab })));
+const RoomsTab = lazy(() => import("./tabs/RoomsTab").then(m => ({ default: m.RoomsTab })));
+const AuditTab = lazy(() => import("./tabs/AuditTab").then(m => ({ default: m.AuditTab })));
+const ReportsTab = lazy(() => import("./tabs/ReportsTab").then(m => ({ default: m.ReportsTab })));
 
 export function DetailView(): JSX.Element {
   const { id, tab } = useParams<{ id: string; tab?: string }>();
@@ -198,8 +199,9 @@ export function DetailView(): JSX.Element {
       <div className="text-xs text-fg-secondary mt-1">{t("partner.blockedBody")}</div>
     </Card>
   ) : (
-    <div>
-      {/* Render requested tab content (even if not visible in tab bar) so AccessDenied triggers */}
+    <Suspense fallback={<div className="p-6 text-sm text-slate-500">Loading tab...</div>}>
+      <div>
+        {/* Render requested tab content (even if not visible in tab bar) so AccessDenied triggers */}
       {requestedId === "overview" && <OverviewTab project={project} members={members} />}
         {requestedId === "team" && <TeamTab projectId={project.id} orgId={project.orgId} members={members} onReload={reload} />}
         {requestedId === "partners" && <PartnersTab projectId={project.id} />}
@@ -250,7 +252,8 @@ export function DetailView(): JSX.Element {
           <p className="text-fg-secondary text-sm mt-1">The "{requestedId}" tab is not yet built.</p>
         </div>
       )}
-    </div>
+      </div>
+    </Suspense>
   );
 
   const baseId = `proj-tabs-${project.id}`;

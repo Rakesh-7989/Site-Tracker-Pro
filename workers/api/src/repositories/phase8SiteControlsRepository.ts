@@ -17,6 +17,7 @@ export type CorrectivePriority = "low" | "medium" | "high" | "critical";
 export type CorrectiveStatus = "open" | "in_progress" | "resolved" | "verified";
 export type ShiftName = "day" | "night" | "general" | "special";
 export type PartnerScope = "viewer" | "contributor" | "manager";
+export type SpatialLevel = "site" | "building" | "floor" | "zone" | "room";
 
 export class Phase8SiteControlsRepository {
   constructor(private db: D1Database) {}
@@ -1034,5 +1035,263 @@ export class Phase8SiteControlsRepository {
     }
 
     return this.getOrgBranding(ctx);
+  }
+
+  // ── SPATIAL HIERARCHY ─────────────────────────────────────────────────────────
+
+  async getProjectSpatialHierarchy(ctx: SecurityContext, projectId: string) {
+    await assertProjectReadable(this.db, ctx, projectId);
+    const [sitesRes, buildingsRes, floorsRes, zonesRes, roomsRes] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT id, project_id, organization_id, name, code, address, lat, lng, area_sqft, status, notes, created_at, updated_at
+           FROM sites
+           WHERE project_id = ?
+           ORDER BY created_at ASC`
+        )
+        .bind(projectId)
+        .all(),
+      this.db
+        .prepare(
+          `SELECT b.id, b.site_id, b.organization_id, b.name, b.code, b.floors_total, b.building_type, b.address, b.year_built, b.notes, b.created_at, b.updated_at
+           FROM buildings b
+           INNER JOIN sites s ON s.id = b.site_id
+           WHERE s.project_id = ?
+           ORDER BY b.created_at ASC`
+        )
+        .bind(projectId)
+        .all(),
+      this.db
+        .prepare(
+          `SELECT f.id, f.building_id, f.name, f.floor_number, f.notes, f.created_at
+           FROM spatial_floors f
+           INNER JOIN buildings b ON b.id = f.building_id
+           INNER JOIN sites s ON s.id = b.site_id
+           WHERE s.project_id = ?
+           ORDER BY f.floor_number ASC, f.created_at ASC`
+        )
+        .bind(projectId)
+        .all(),
+      this.db
+        .prepare(
+          `SELECT z.id, z.floor_id, z.name, z.zone_type, z.notes, z.created_at
+           FROM zones z
+           INNER JOIN spatial_floors f ON f.id = z.floor_id
+           INNER JOIN buildings b ON b.id = f.building_id
+           INNER JOIN sites s ON s.id = b.site_id
+           WHERE s.project_id = ?
+           ORDER BY z.created_at ASC`
+        )
+        .bind(projectId)
+        .all(),
+      this.db
+        .prepare(
+          `SELECT r.id, r.zone_id, r.name, r.room_code, r.notes, r.created_at
+           FROM rooms r
+           INNER JOIN zones z ON z.id = r.zone_id
+           INNER JOIN spatial_floors f ON f.id = z.floor_id
+           INNER JOIN buildings b ON b.id = f.building_id
+           INNER JOIN sites s ON s.id = b.site_id
+           WHERE s.project_id = ?
+           ORDER BY r.created_at ASC`
+        )
+        .bind(projectId)
+        .all(),
+    ]);
+
+    return {
+      sites: sitesRes.results || [],
+      buildings: buildingsRes.results || [],
+      floors: floorsRes.results || [],
+      zones: zonesRes.results || [],
+      rooms: roomsRes.results || [],
+    };
+  }
+
+  async createSpatialNode(
+    ctx: SecurityContext,
+    projectId: string,
+    level: SpatialLevel,
+    input: Record<string, unknown>
+  ): Promise<{ id: string; level: SpatialLevel }> {
+    assertWriteRole(ctx);
+    await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: Only the owner organization can manage spatial hierarchy.");
+
+    const pick = (snake: string, camel?: string): unknown => {
+      if (Object.prototype.hasOwnProperty.call(input, snake)) return input[snake];
+      if (camel && Object.prototype.hasOwnProperty.call(input, camel)) return input[camel];
+      return undefined;
+    };
+    const strOrNull = (val: unknown): string | null =>
+      typeof val === "string" && val.trim().length > 0 ? val.trim() : null;
+    const numOrNull = (val: unknown): number | null => {
+      if (val === undefined || val === null || val === "") return null;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const name = strOrNull(pick("name"));
+    if (!name) {
+      throw new Error("Spatial node name is required");
+    }
+
+    const prefixMap: Record<SpatialLevel, string> = {
+      site: "site",
+      building: "bldg",
+      floor: "flr",
+      zone: "zone",
+      room: "room",
+    };
+    const explicitId = strOrNull(pick("id"));
+    const id = explicitId || `${prefixMap[level]}_${crypto.randomUUID()}`;
+
+    if (level === "site") {
+      const statusRaw = strOrNull(pick("status")) || "active";
+      await this.db
+        .prepare(
+          `INSERT INTO sites (id, project_id, organization_id, name, code, address, lat, lng, area_sqft, status, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          id,
+          projectId,
+          ctx.orgId,
+          name,
+          strOrNull(pick("code")),
+          strOrNull(pick("address")),
+          numOrNull(pick("lat")),
+          numOrNull(pick("lng")),
+          numOrNull(pick("area_sqft", "areaSqft")),
+          statusRaw,
+          strOrNull(pick("notes"))
+        )
+        .run();
+      return { id, level };
+    }
+
+    if (level === "building") {
+      const siteId = strOrNull(pick("site_id", "siteId"));
+      if (!siteId) throw new Error("siteId is required for building");
+      const parentSite = await this.db
+        .prepare(`SELECT id FROM sites WHERE id = ? AND project_id = ? LIMIT 1`)
+        .bind(siteId, projectId)
+        .first<{ id: string }>();
+      if (!parentSite) throw new Error("Site not found in project");
+
+      const floorsTotal = Math.max(0, Math.trunc(numOrNull(pick("floors_total", "floorsTotal")) ?? 0));
+      await this.db
+        .prepare(
+          `INSERT INTO buildings (id, site_id, organization_id, name, code, floors_total, building_type, address, year_built, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          id,
+          siteId,
+          ctx.orgId,
+          name,
+          strOrNull(pick("code")),
+          floorsTotal,
+          strOrNull(pick("building_type", "buildingType")),
+          strOrNull(pick("address")),
+          numOrNull(pick("year_built", "yearBuilt")),
+          strOrNull(pick("notes"))
+        )
+        .run();
+      return { id, level };
+    }
+
+    if (level === "floor") {
+      const buildingId = strOrNull(pick("building_id", "buildingId"));
+      if (!buildingId) throw new Error("buildingId is required for floor");
+      const parentBuilding = await this.db
+        .prepare(
+          `SELECT b.id FROM buildings b INNER JOIN sites s ON s.id = b.site_id WHERE b.id = ? AND s.project_id = ? LIMIT 1`
+        )
+        .bind(buildingId, projectId)
+        .first<{ id: string }>();
+      if (!parentBuilding) throw new Error("Building not found in project");
+
+      const floorNumber = Math.trunc(numOrNull(pick("floor_number", "floorNumber")) ?? 0);
+      await this.db
+        .prepare(
+          `INSERT INTO spatial_floors (id, building_id, name, floor_number, notes)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+        .bind(id, buildingId, name, floorNumber, strOrNull(pick("notes")))
+        .run();
+      return { id, level };
+    }
+
+    if (level === "zone") {
+      const floorId = strOrNull(pick("floor_id", "floorId"));
+      if (!floorId) throw new Error("floorId is required for zone");
+      const parentFloor = await this.db
+        .prepare(
+          `SELECT f.id
+           FROM spatial_floors f
+           INNER JOIN buildings b ON b.id = f.building_id
+           INNER JOIN sites s ON s.id = b.site_id
+           WHERE f.id = ? AND s.project_id = ?
+           LIMIT 1`
+        )
+        .bind(floorId, projectId)
+        .first<{ id: string }>();
+      if (!parentFloor) throw new Error("Floor not found in project");
+
+      await this.db
+        .prepare(
+          `INSERT INTO zones (id, floor_id, name, zone_type, notes)
+           VALUES (?, ?, ?, ?, ?)`
+        )
+        .bind(id, floorId, name, strOrNull(pick("zone_type", "zoneType")), strOrNull(pick("notes")))
+        .run();
+      return { id, level };
+    }
+
+    const zoneId = strOrNull(pick("zone_id", "zoneId"));
+    if (!zoneId) throw new Error("zoneId is required for room");
+    const parentZone = await this.db
+      .prepare(
+        `SELECT z.id
+         FROM zones z
+         INNER JOIN spatial_floors f ON f.id = z.floor_id
+         INNER JOIN buildings b ON b.id = f.building_id
+         INNER JOIN sites s ON s.id = b.site_id
+         WHERE z.id = ? AND s.project_id = ?
+         LIMIT 1`
+      )
+      .bind(zoneId, projectId)
+      .first<{ id: string }>();
+    if (!parentZone) throw new Error("Zone not found in project");
+
+    await this.db
+      .prepare(
+        `INSERT INTO rooms (id, zone_id, name, room_code, notes)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .bind(id, zoneId, name, strOrNull(pick("room_code", "roomCode")), strOrNull(pick("notes")))
+      .run();
+    return { id, level };
+  }
+
+  async deleteSpatialNode(
+    ctx: SecurityContext,
+    projectId: string,
+    level: SpatialLevel,
+    nodeId: string
+  ): Promise<boolean> {
+    assertWriteRole(ctx);
+    await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: Only the owner organization can manage spatial hierarchy.");
+
+    const deleteQueries: Record<SpatialLevel, string> = {
+      site: `DELETE FROM sites WHERE id = ? AND project_id = ?`,
+      building: `DELETE FROM buildings WHERE id = ? AND site_id IN (SELECT id FROM sites WHERE project_id = ?)`,
+      floor: `DELETE FROM spatial_floors WHERE id = ? AND building_id IN (SELECT b.id FROM buildings b INNER JOIN sites s ON s.id = b.site_id WHERE s.project_id = ?)`,
+      zone: `DELETE FROM zones WHERE id = ? AND floor_id IN (SELECT f.id FROM spatial_floors f INNER JOIN buildings b ON b.id = f.building_id INNER JOIN sites s ON s.id = b.site_id WHERE s.project_id = ?)`,
+      room: `DELETE FROM rooms WHERE id = ? AND zone_id IN (SELECT z.id FROM zones z INNER JOIN spatial_floors f ON f.id = z.floor_id INNER JOIN buildings b ON b.id = f.building_id INNER JOIN sites s ON s.id = b.site_id WHERE s.project_id = ?)`,
+    };
+
+    const res = await this.db.prepare(deleteQueries[level]).bind(nodeId, projectId).run();
+    return (res.meta?.changes ?? 0) > 0;
   }
 }
