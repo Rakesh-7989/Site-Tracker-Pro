@@ -3,6 +3,8 @@
 // read via a booleans-only RPC (secrets never leave the DB); writes are direct
 // table upserts gated by RLS (org admin) — migration 83.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type IResult<T> = { ok: true; data: T } | { ok: false; error: string };
 export type ProviderId = "whatsapp" | "ai" | "razorpay";
 
@@ -21,6 +23,12 @@ export type IntegrationStatus = Record<ProviderId, boolean>;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getIntegrationStatus(client: any, orgId: string): Promise<IResult<IntegrationStatus>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.getIntegrationStatus(orgId);
+    if (!res.ok) return { ok: false, error: res.error ?? "Failed to load integration status" };
+    const s = res.data?.status;
+    return { ok: true, data: { whatsapp: Boolean(s?.whatsapp), ai: Boolean(s?.ai), razorpay: Boolean(s?.razorpay) } };
+  }
   if (!client) return { ok: true, data: { whatsapp: false, ai: false, razorpay: false } };
   try {
     const { data, error } = await client.rpc("org_integrations_status", { p_org: orgId });
@@ -32,6 +40,11 @@ export async function getIntegrationStatus(client: any, orgId: string): Promise<
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function saveProvider(client: any, orgId: string, provider: ProviderId, config: Record<string, string>, updatedBy: string): Promise<IResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.saveIntegrationProvider(orgId, provider, config);
+    if (!res.ok) return { ok: false, error: res.error ?? "Failed to save provider config" };
+    return { ok: true, data: { ok: true } };
+  }
   if (!client) return { ok: false, error: "Cloudflare migration pending for org integrations" };
   try {
     const row: Record<string, unknown> = { org_id: orgId, updated_by: updatedBy };
@@ -44,6 +57,11 @@ export async function saveProvider(client: any, orgId: string, provider: Provide
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function clearProvider(client: any, orgId: string, provider: ProviderId, updatedBy: string): Promise<IResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.clearIntegrationProvider(orgId, provider);
+    if (!res.ok) return { ok: false, error: res.error ?? "Failed to clear provider config" };
+    return { ok: true, data: { ok: true } };
+  }
   if (!client) return { ok: false, error: "Cloudflare migration pending for org integrations" };
   try {
     const patch: Record<string, unknown> = { updated_by: updatedBy };

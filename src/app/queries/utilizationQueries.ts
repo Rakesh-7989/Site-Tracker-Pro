@@ -17,6 +17,7 @@ import { committedFee, type FeePhase } from "./phaseQueries";
 import { APPROVAL_STATUSES, type TimeEntry } from "./timeQueries";
 import { PROJECT_TYPES } from "@/auth/roles";
 import type { MemberProjectScope } from "./queries";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
  
 
@@ -55,6 +56,21 @@ const CONSULTANCY_TYPES = PROJECT_TYPES;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listProjectsByType(client: any, orgId: string, types: readonly string[] = CONSULTANCY_TYPES, scope: MemberProjectScope = { mode: "all" }): Promise<Result<ProjectBrief[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listProjects(orgId);
+      if (!res.ok) return er(res.error ?? "Failed to load projects");
+      const raw = (res.data?.projects ?? []) as Array<Record<string, unknown>>;
+      const allowedIds = scope.mode === "member" ? new Set(scope.projectIds) : null;
+      const typeSet = new Set(types);
+      const filtered = raw.filter(r => {
+        const id = String(r.id ?? "");
+        const type = r.type == null ? null : String(r.type);
+        if (allowedIds && !allowedIds.has(id)) return false;
+        if (type && !typeSet.has(type)) return false;
+        return true;
+      });
+      return ok(filtered.map(r => ({ id: String(r.id), name: String(r.name ?? ""), type: r.type == null ? null : String(r.type) })));
+    }
     if (!client) return { ok: true, data: [] };
     let q = client
       .from("projects")

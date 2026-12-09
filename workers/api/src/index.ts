@@ -2981,6 +2981,91 @@ export default {
       }
     }
 
+    // ── PHASE E PARITY ROUTES (DESIGN WORKFLOW, INTEGRATIONS, PROFILE, PO RECEIPTS) ─
+
+    const dwfMatch = url.pathname.match(/^\/api\/projects\/([^/]+)\/design-workflow$/);
+    if (dwfMatch) {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const phaseD = new PhaseDParityRepository(env.DB);
+      try {
+        if (request.method === "GET") return json({ ok: true, workflow: await phaseD.getDesignWorkflow(tenant.ctx, dwfMatch[1]) });
+        if (request.method === "PUT") {
+          assertWriteRole(tenant.ctx);
+          const body = (await request.json()) as { stageOrder?: number; reviewNote?: string | null; reviewedBy?: string | null; approvedBy?: string | null };
+          await phaseD.upsertDesignWorkflow(tenant.ctx, dwfMatch[1], body);
+          return json({ ok: true });
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    const orgIntMatch = url.pathname.match(/^\/api\/orgs\/([^/]+)\/integrations(?:\/(whatsapp|ai|razorpay))?$/);
+    if (orgIntMatch) {
+      const [, orgId, provider] = orgIntMatch;
+      const tenant = await requireTenantContext(orgId);
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const phaseD = new PhaseDParityRepository(env.DB);
+      try {
+        if (!provider && request.method === "GET") {
+          return json({ ok: true, status: await phaseD.getIntegrationStatus(tenant.ctx, orgId) });
+        }
+        if (provider && request.method === "POST") {
+          const body = (await request.json()) as { config?: Record<string, string> };
+          await phaseD.saveIntegrationProvider(tenant.ctx, orgId, provider as "whatsapp" | "ai" | "razorpay", body.config ?? {});
+          return json({ ok: true });
+        }
+        if (provider && request.method === "DELETE") {
+          await phaseD.saveIntegrationProvider(tenant.ctx, orgId, provider as "whatsapp" | "ai" | "razorpay", {});
+          return json({ ok: true });
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/profile") {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const phaseD = new PhaseDParityRepository(env.DB);
+      try {
+        if (request.method === "GET") return json({ ok: true, profile: await phaseD.getMyProfile(tenant.ctx) });
+        if (request.method === "POST") {
+          const body = (await request.json()) as { name?: string; phone?: string; language?: string };
+          if (!body.name) return json({ ok: false, error: "name is required" }, 400);
+          await phaseD.updateMyProfile(tenant.ctx, { name: body.name, phone: body.phone, language: body.language });
+          return json({ ok: true });
+        }
+      } catch (err) {
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    const poReceiptsMatch = url.pathname.match(/^\/api\/po\/([^/]+)\/receipts$/);
+    if (poReceiptsMatch) {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const phaseD = new PhaseDParityRepository(env.DB);
+      try {
+        if (request.method === "GET") return json({ ok: true, receipts: await phaseD.listPoReceiptsByPo(tenant.ctx, poReceiptsMatch[1]) });
+        if (request.method === "POST") {
+          assertWriteRole(tenant.ctx);
+          const body = (await request.json()) as { receivedDate?: string; qty?: number; unitPrice?: number; notes?: string | null };
+          const id = `por_${crypto.randomUUID()}`;
+          await phaseD.addPoReceiptByPo(tenant.ctx, {
+            id, poId: poReceiptsMatch[1], receivedDate: body.receivedDate, qty: body.qty ?? 1, unitPrice: body.unitPrice ?? 0, notes: body.notes,
+          });
+          return json({ ok: true, id }, 201);
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
     // ── AI INSIGHT PROXY ─────────────────────────────────────────────────────
 
     if (url.pathname === "/api/ai/insight" && request.method === "POST") {

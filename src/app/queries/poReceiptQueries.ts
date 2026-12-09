@@ -4,6 +4,8 @@
 // receipt is a delivered batch against a PO: qty × unit_price snapshot →
 // amount. Frontend rollups (received vs PO amount, fully-delivered) are pure.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type RResult<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): RResult<T> => ({ ok: true, data: d });
 const er = (e: unknown): RResult<never> => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
@@ -54,6 +56,21 @@ export function isFullyDelivered(poAmount: number, receipts: Pick<PoReceipt, "am
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listPoReceipts(client: any, poId: string): Promise<RResult<PoReceipt[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listPoReceiptsByPo(poId);
+      if (!res.ok) return er(res.error ?? "Failed to load PO receipts");
+      return ok(((res.data?.receipts ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        poId: String(r.po_id ?? poId),
+        receivedDate: r.received_date == null ? "" : String(r.received_date).slice(0, 10),
+        qty: num(r.qty),
+        unitPrice: num(r.unit_price),
+        amount: num(r.amount),
+        notes: r.notes == null ? null : String(r.notes),
+        receivedByName: r.received_by_name == null ? null : String(r.received_by_name),
+        createdAt: String(r.created_at ?? ""),
+      })));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("po_receipts")
@@ -84,6 +101,16 @@ export async function addPoReceipt(client: any, input: {
   notes?: string | null;
 }): Promise<RResult<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.addPoReceiptByPo(input.poId, {
+        receivedDate: input.receivedDate,
+        qty: Math.max(1, Number(input.qty) || 1),
+        unitPrice: Math.max(0, Number(input.unitPrice) || 0),
+        notes: input.notes ?? null,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to create PO receipt");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const qty = Math.max(1, Number(input.qty) || 1);
     const unitPrice = Math.max(0, Number(input.unitPrice) || 0);

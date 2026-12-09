@@ -950,5 +950,28 @@ export const cloudflareApi = {
     cfRequest<{ id: string }>("/platform/capability-overrides", { method: "POST", body: input }),
   clearCapabilityOverride: (orgId: string | null, role: string, capability: string) =>
     cfRequest<{ ok: boolean }>(`/platform/capability-overrides?role=${encodeURIComponent(role)}&capability=${encodeURIComponent(capability)}${orgId ? `&org_id=${encodeURIComponent(orgId)}` : ""}`, { method: "DELETE" }),
+
+  // Phase E Parity APIs
+  getDesignWorkflow: (projectId: string, orgId?: string) =>
+    cfRequest<{ workflow: Record<string, unknown> | null }>(`/projects/${projectId}/design-workflow`, { orgId }),
+  upsertDesignWorkflow: (projectId: string, patch: { stageOrder?: number; reviewNote?: string | null; reviewedBy?: string | null; approvedBy?: string | null }, orgId?: string) =>
+    cfRequest<{ ok: boolean }>(`/projects/${projectId}/design-workflow`, { method: "PUT", orgId, body: patch }),
+
+  getIntegrationStatus: (orgId: string) =>
+    cfRequest<{ status: { whatsapp: boolean; ai: boolean; razorpay: boolean } }>(`/orgs/${orgId}/integrations`, { orgId }),
+  saveIntegrationProvider: (orgId: string, provider: "whatsapp" | "ai" | "razorpay", config: Record<string, string>) =>
+    cfRequest<{ ok: boolean }>(`/orgs/${orgId}/integrations/${provider}`, { method: "POST", orgId, body: { config } }),
+  clearIntegrationProvider: (orgId: string, provider: "whatsapp" | "ai" | "razorpay") =>
+    cfRequest<{ ok: boolean }>(`/orgs/${orgId}/integrations/${provider}`, { method: "DELETE", orgId }),
+
+  getMyProfile: () =>
+    cfRequest<{ profile: { name: string; phone: string; company: string; jobTitle: string; city: string; language: string } }>("/profile"),
+  updateMyProfile: (input: { name: string; phone?: string; language?: string }) =>
+    cfRequest<{ ok: boolean }>("/profile", { method: "POST", body: input }),
+
+  listPoReceiptsByPo: (poId: string) =>
+    cfRequest<{ receipts: unknown[] }>(`/po/${poId}/receipts`),
+  addPoReceiptByPo: (poId: string, input: { receivedDate?: string; qty: number; unitPrice: number; notes?: string | null }) =>
+    cfRequest<{ id: string }>(`/po/${poId}/receipts`, { method: "POST", body: input }),
 };
 

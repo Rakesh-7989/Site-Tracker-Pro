@@ -476,4 +476,145 @@ export class PhaseDParityRepository {
         .run();
     }
   }
+
+  // ── Phase E: Design Workflow, Org Integrations, Self Profile, PO Receipts, Project P&L ─
+
+  async getDesignWorkflow(ctx: SecurityContext, projectId: string) {
+    await assertProjectReadable(this.db, ctx, projectId);
+    return (await this.db
+      .prepare(`SELECT project_id, stage_order, review_note, reviewed_by, reviewed_at, approved_by, approved_at FROM design_workflow WHERE project_id = ? LIMIT 1`)
+      .bind(projectId)
+      .first()) || null;
+  }
+
+  async upsertDesignWorkflow(
+    ctx: SecurityContext,
+    projectId: string,
+    patch: { stageOrder?: number; reviewNote?: string | null; reviewedBy?: string | null; approvedBy?: string | null }
+  ) {
+    const access = await assertProjectReadable(this.db, ctx, projectId);
+    this.assertOwnerWrite(access, "update design workflow");
+    const existing = await this.getDesignWorkflow(ctx, projectId) as Record<string, unknown> | null;
+    const nextOrder = patch.stageOrder !== undefined ? patch.stageOrder : Number(existing?.stage_order ?? 0);
+    if (existing) {
+      await this.db
+        .prepare(
+          `UPDATE design_workflow
+           SET stage_order = ?,
+               review_note = COALESCE(?, review_note),
+               reviewed_by = COALESCE(?, reviewed_by),
+               reviewed_at = CASE WHEN ? IS NOT NULL THEN datetime('now') ELSE reviewed_at END,
+               approved_by = COALESCE(?, approved_by),
+               approved_at = CASE WHEN ? IS NOT NULL THEN datetime('now') ELSE approved_at END
+           WHERE project_id = ?`
+        )
+        .bind(
+          nextOrder,
+          patch.reviewNote ?? null,
+          patch.reviewedBy ?? null,
+          patch.reviewedBy ?? null,
+          patch.approvedBy ?? null,
+          patch.approvedBy ?? null,
+          projectId
+        )
+        .run();
+    } else {
+      await this.db
+        .prepare(
+          `INSERT INTO design_workflow (id, project_id, stage_order, review_note, reviewed_by, approved_by)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .bind(`dwf_${crypto.randomUUID()}`, projectId, nextOrder, patch.reviewNote ?? null, patch.reviewedBy ?? null, patch.approvedBy ?? null)
+        .run();
+    }
+  }
+
+  async getIntegrationStatus(ctx: SecurityContext, orgId: string) {
+    await this.assertOrgReadable(ctx, orgId);
+    const row = (await this.db
+      .prepare(`SELECT whatsapp, ai, razorpay FROM org_integrations WHERE org_id = ? LIMIT 1`)
+      .bind(orgId)
+      .first()) as Record<string, unknown> | null;
+    const hasKeys = (v: unknown) => {
+      if (!v) return false;
+      try {
+        const obj = typeof v === "string" ? JSON.parse(v) : v;
+        return Boolean(obj && typeof obj === "object" && Object.keys(obj as object).length > 0);
+      } catch {
+        return false;
+      }
+    };
+    return { whatsapp: hasKeys(row?.whatsapp), ai: hasKeys(row?.ai), razorpay: hasKeys(row?.razorpay) };
+  }
+
+  async saveIntegrationProvider(ctx: SecurityContext, orgId: string, provider: "whatsapp" | "ai" | "razorpay", config: Record<string, string>) {
+    this.assertOrgAdmin(ctx, orgId);
+    const existing = await this.db.prepare(`SELECT org_id FROM org_integrations WHERE org_id = ? LIMIT 1`).bind(orgId).first();
+    const jsonVal = JSON.stringify(config || {});
+    if (existing) {
+      await this.db
+        .prepare(`UPDATE org_integrations SET ${provider} = ?, updated_by = ?, updated_at = datetime('now') WHERE org_id = ?`)
+        .bind(jsonVal, ctx.userId, orgId)
+        .run();
+    } else {
+      await this.db
+        .prepare(`INSERT INTO org_integrations (org_id, ${provider}, updated_by) VALUES (?, ?, ?)`)
+        .bind(orgId, jsonVal, ctx.userId)
+        .run();
+    }
+  }
+
+  async getMyProfile(ctx: SecurityContext) {
+    const row = (await this.db
+      .prepare(`SELECT name, phone, pref_language FROM users WHERE id = ? LIMIT 1`)
+      .bind(ctx.userId)
+      .first()) as Record<string, unknown> | null;
+    const orgRow = (await this.db
+      .prepare(`SELECT name FROM organizations WHERE id = ? LIMIT 1`)
+      .bind(ctx.orgId)
+      .first()) as Record<string, unknown> | null;
+    return {
+      name: String(row?.name ?? ""),
+      phone: String(row?.phone ?? ""),
+      company: String(orgRow?.name ?? ""),
+      jobTitle: "",
+      city: "",
+      language: String(row?.pref_language ?? "en"),
+    };
+  }
+
+  async updateMyProfile(ctx: SecurityContext, input: { name: string; phone?: string; language?: string }) {
+    await this.db
+      .prepare(`UPDATE users SET name = ?, phone = COALESCE(?, phone), pref_language = COALESCE(?, pref_language), updated_at = datetime('now') WHERE id = ?`)
+      .bind(input.name, input.phone ?? null, input.language ?? null, ctx.userId)
+      .run();
+  }
+
+  async listPoReceiptsByPo(ctx: SecurityContext, poId: string) {
+    const po = (await this.db.prepare(`SELECT project_id FROM purchase_orders WHERE id = ? LIMIT 1`).bind(poId).first()) as { project_id?: string } | null;
+    if (!po?.project_id) return [];
+    await assertProjectReadable(this.db, ctx, po.project_id);
+    const { results } = await this.db
+      .prepare(
+        `SELECT pr.*, u.name AS received_by_name
+         FROM po_receipts pr LEFT JOIN users u ON u.id = pr.received_by
+         WHERE pr.po_id = ? ORDER BY pr.received_date DESC, pr.created_at DESC LIMIT 200`
+      )
+      .bind(poId)
+      .all();
+    return results || [];
+  }
+
+  async addPoReceiptByPo(ctx: SecurityContext, input: { id: string; poId: string; receivedDate?: string; qty: number; unitPrice: number; notes?: string | null }) {
+    const po = (await this.db.prepare(`SELECT project_id FROM purchase_orders WHERE id = ? LIMIT 1`).bind(input.poId).first()) as { project_id?: string } | null;
+    if (!po?.project_id) throw new TenantSecurityError("Purchase order not found.");
+    const access = await assertProjectReadable(this.db, ctx, po.project_id);
+    this.assertOwnerWrite(access, "record PO receipts");
+    const qty = Math.max(1, Math.round(input.qty));
+    const unitPrice = Math.max(0, Math.round(input.unitPrice));
+    await this.db
+      .prepare(`INSERT INTO po_receipts (id, po_id, received_date, qty, unit_price, amount, notes, received_by) VALUES (?, ?, COALESCE(?, date('now')), ?, ?, ?, ?, ?)`)
+      .bind(input.id, input.poId, input.receivedDate || null, qty, unitPrice, qty * unitPrice, input.notes || null, ctx.userId)
+      .run();
+  }
 }
