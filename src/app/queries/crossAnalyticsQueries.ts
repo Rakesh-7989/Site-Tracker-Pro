@@ -119,6 +119,7 @@ export function orgKPIRollup(projects: ProjectKPIs[]): OrgKPIRollup {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listProjectsWithBudget(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<ProjectBrief[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     let q = client
       .from("projects")
       .select("id, name, type, budget")
@@ -140,6 +141,7 @@ export async function listProjectsWithBudget(client: any, orgId: string, scope: 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgProjectKPIs(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<ProjectKPIs[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     // 1. Projects with budgets
     const projectsRes = await listProjectsWithBudget(client, orgId, scope);
     if (!projectsRes.ok) return projectsRes;
@@ -291,6 +293,7 @@ export interface CashFlowForecastRow {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgCashFlowForecast(client: any, orgId: string, months = 6, scope: MemberProjectScope = { mode: "all" }): Promise<Result<CashFlowForecastRow[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const projectsRes = await listProjectsWithBudget(client, orgId, scope);
     if (!projectsRes.ok) return projectsRes;
     if (projectsRes.data.length === 0) return ok([]);
@@ -403,6 +406,7 @@ export interface ExecDashboard {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getExecDashboard(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<ExecDashboard>> {
   try {
+    if (!client) return { ok: true, data: { kpis: orgKPIRollup([]), cashFlow: [], topProjects: [], atRiskProjects: [], overdueInvoices: 0, overdueRA: 0, pendingApprovals: 0 } };
     const [kpisRes, cashFlowRes] = await Promise.all([
       getOrgProjectKPIs(client, orgId, scope),
       getOrgCashFlowForecast(client, orgId, 6, scope),

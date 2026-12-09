@@ -16,6 +16,7 @@ export async function getOrgIdFromMember(client: TypedSupabaseClient): Promise<P
       if (!orgId) return { ok: false, error: "No org membership found." };
       return { ok: true, data: orgId };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const user = await client.auth.getUser();
     const uid = user?.data?.user?.id;
     if (!uid) return { ok: false, error: "Not authenticated." };
@@ -40,6 +41,7 @@ export async function listFeatureFlags(client: TypedSupabaseClient, orgId: strin
         })),
       };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("org_feature_flags").select("key, enabled").eq("org_id", orgId);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: data ?? [] };
@@ -53,6 +55,7 @@ export async function upsertFeatureFlag(client: TypedSupabaseClient, orgId: stri
       if (!res.ok) return { ok: false, error: res.error || "Failed to update feature flag" };
       return { ok: true, data: undefined };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("org_feature_flags").upsert(
       { org_id: orgId, key, enabled },
       { onConflict: "org_id, key" },

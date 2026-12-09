@@ -24,6 +24,7 @@ function asCounts(v: unknown): Record<string, number> {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgAnalytics(client: any, orgId: string): Promise<AResult<OrgAnalytics | null>> {
   try {
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client.rpc("org_analytics", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     if (!data) return { ok: true, data: null };

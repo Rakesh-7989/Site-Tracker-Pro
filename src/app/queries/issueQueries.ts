@@ -42,6 +42,7 @@ export async function listIssues(client: any, projectId: string): Promise<IQResu
       }));
       return { ok: true, data: rows };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("issues")
       .select("id, title, description, severity, status, reported_date, resolved_date, version")
@@ -79,6 +80,7 @@ export async function createIssue(
       if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create issue" };
       return { ok: true, data: { id: res.data.id } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("issues").insert({
       project_id: input.projectId,
       title: input.title,
@@ -103,6 +105,7 @@ export async function setIssueResolved(
   opts?: VersionedUpdateOptions,
 ): Promise<IQResult<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const patch = resolved
       ? { status: "resolved", resolved_date: new Date().toISOString().slice(0, 10), resolved_by: resolverId }
       : { status: "open", resolved_date: null, resolved_by: null };
@@ -119,6 +122,7 @@ export async function setIssueResolved(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteIssue(client: any, id: string): Promise<IQResult<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("issues").delete().eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

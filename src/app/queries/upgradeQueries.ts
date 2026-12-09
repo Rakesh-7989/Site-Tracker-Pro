@@ -23,6 +23,7 @@ export interface UpgradeRequest {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function requestPlanUpgrade(client: any, orgId: string, desiredPlan: string, note?: string): Promise<UResult<true>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("request_plan_upgrade", { p_org: orgId, p_desired_plan: desiredPlan, p_note: note ?? null });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: true };
@@ -33,6 +34,7 @@ export async function requestPlanUpgrade(client: any, orgId: string, desiredPlan
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listUpgradeRequests(client: any, opts: { limit?: number; offset?: number } = {}): Promise<UResult<UpgradeRequest[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("list_upgrade_requests", { p_limit: opts.limit ?? 100, p_offset: opts.offset ?? 0 });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: ((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -54,6 +56,7 @@ export async function listUpgradeRequests(client: any, opts: { limit?: number; o
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function assignUpgradeRequest(client: any, requestId: string, staffId: string | null): Promise<UResult<true>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("assign_upgrade_request", { p_request: requestId, p_staff: staffId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: true };
@@ -64,6 +67,7 @@ export async function assignUpgradeRequest(client: any, requestId: string, staff
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setUpgradeStatus(client: any, requestId: string, status: UpgradeStatus, note?: string): Promise<UResult<true>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("set_upgrade_request_status", { p_request: requestId, p_status: status, p_note: note ?? null });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: true };

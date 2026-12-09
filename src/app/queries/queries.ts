@@ -266,6 +266,7 @@ export async function getProject(client: TypedSupabaseClient, projectId: string)
  */
 export async function listProjectMembers(client: TypedSupabaseClient, projectId: string): Promise<QueryResult<ProjectMemberRow[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("project_members")
       .select("profile_id, role, assigned_at, profiles:profile_id (name)")
@@ -309,6 +310,7 @@ export async function setProjectStatus(
   status: ProjectLifecycleStatus,
 ): Promise<QueryResult<ProjectLifecyclePatch>> {
   try {
+    if (!client) return { ok: false, error: "Project action not yet wired for Cloudflare." };
     if (!isProjectLifecycleStatus(status)) {
       return { ok: false, error: `Invalid project status: ${String(status)}` };
     }
@@ -338,6 +340,7 @@ export async function setProjectStatus(
  */
 export async function archiveProject(client: TypedSupabaseClient, projectId: string): Promise<QueryResult<ProjectLifecyclePatch>> {
   try {
+    if (!client) return { ok: false, error: "Project action not yet wired for Cloudflare." };
     const { data, error } = await client
       .from("projects")
       .update({ archived_at: new Date().toISOString(), updated_at: new Date().toISOString() })
@@ -364,6 +367,7 @@ export async function archiveProject(client: TypedSupabaseClient, projectId: str
  */
 export async function restoreProject(client: TypedSupabaseClient, projectId: string): Promise<QueryResult<ProjectLifecyclePatch>> {
   try {
+    if (!client) return { ok: false, error: "Project action not yet wired for Cloudflare." };
     const { data, error } = await client
       .from("projects")
       .update({ archived_at: null, status: "active", updated_at: new Date().toISOString() })
@@ -390,6 +394,7 @@ export async function restoreProject(client: TypedSupabaseClient, projectId: str
  */
 export async function deleteProject(client: TypedSupabaseClient, projectId: string): Promise<QueryResult<null>> {
   try {
+    if (!client) return { ok: false, error: "Project action not yet wired for Cloudflare." };
     const { error } = await client.from("projects").delete().eq("id", projectId);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: null };

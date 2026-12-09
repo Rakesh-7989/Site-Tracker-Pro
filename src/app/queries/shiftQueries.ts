@@ -102,6 +102,7 @@ export async function listShiftRoster(client: any, projectId: string): Promise<R
         notes: r.notes == null ? null : String(r.notes),
       })));
     }
+    if (!client) return ok([]);
     const { data, error } = await client.from("shift_roster")
       .select("id, labour_id, worker_name, shift_date, shift_name, start_time, end_time, notes")
       .eq("project_id", projectId)
@@ -129,6 +130,7 @@ export async function createShiftRoster(client: any, input: { projectId: string;
     if (!res.ok || !res.data?.id) return dbe({ message: res.error || "Failed to create shift" });
     return ok({ id: res.data.id });
   }
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   const chain = client.from("shift_roster").insert({
     project_id: input.projectId, worker_name: input.workerName, shift_date: input.shiftDate, shift_name: input.shiftName || "day",
     start_time: input.startTime || null, end_time: input.endTime || null, notes: input.notes || null,
@@ -144,5 +146,6 @@ async function chainInsert(chain: any): Promise<Result<{ id: string }>> {
 export const deleteShiftRoster = (client: any, id: string) => simpleDelete(client, "shift_roster", id);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function simpleDelete(client: any, table: string, id: string): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from(table).delete().eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }

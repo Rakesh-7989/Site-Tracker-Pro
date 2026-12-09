@@ -16,6 +16,7 @@ const asKind = oneOf<TemplateKind>(TEMPLATE_KINDS, "project");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listTemplates(client: any, orgId: string): Promise<CResult<Template[]>> {
+  if (!client) return ok([]);
   try {
     const { data, error } = await client.from("templates").select("id, kind, name, description").eq("org_id", orgId).order("kind", { ascending: true });
     if (error) return dbe(error);
@@ -24,6 +25,7 @@ export async function listTemplates(client: any, orgId: string): Promise<CResult
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createTemplate(client: any, input: { orgId: string; kind: TemplateKind; name: string; description?: string; createdBy: string }): Promise<CResult<{ id: string }>> {
+  if (!client) return er("Cloudflare migration pending for templates");
   try {
     const { data, error } = await client.from("templates").insert({ org_id: input.orgId, kind: input.kind, name: input.name, description: input.description || null, payload: {}, created_by: input.createdBy }).select("id").single();
     if (error) return dbe(error); return ok({ id: String(data.id) });
@@ -31,6 +33,7 @@ export async function createTemplate(client: any, input: { orgId: string; kind: 
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteTemplate(client: any, id: string): Promise<CResult<{ ok: true }>> {
+  if (!client) return er("Cloudflare migration pending for templates");
   try { const { error } = await client.from("templates").delete().eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
 
@@ -48,6 +51,7 @@ function parseRungs(v: unknown): ApprovalRung[] {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listChains(client: any, orgId: string): Promise<CResult<ApprovalChain[]>> {
+  if (!client) return ok([]);
   try {
     const { data, error } = await client.from("approval_chains").select("resource, name, rungs").eq("org_id", orgId).order("resource", { ascending: true });
     if (error) return dbe(error);
@@ -56,6 +60,7 @@ export async function listChains(client: any, orgId: string): Promise<CResult<Ap
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function upsertChain(client: any, input: { orgId: string; resource: ApprovalResource; name: string; rungs: ApprovalRung[]; updatedBy: string }): Promise<CResult<{ ok: true }>> {
+  if (!client) return er("Cloudflare migration pending for approval chains");
   try {
     const { error } = await client.from("approval_chains").upsert({ org_id: input.orgId, resource: input.resource, name: input.name, rungs: input.rungs, updated_by: input.updatedBy }, { onConflict: "org_id,resource" });
     if (error) return dbe(error); return ok({ ok: true });
@@ -63,6 +68,7 @@ export async function upsertChain(client: any, input: { orgId: string; resource:
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteChain(client: any, orgId: string, resource: ApprovalResource): Promise<CResult<{ ok: true }>> {
+  if (!client) return er("Cloudflare migration pending for approval chains");
   try { const { error } = await client.from("approval_chains").delete().eq("org_id", orgId).eq("resource", resource); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
 
@@ -83,6 +89,7 @@ const asChannel = oneOf<NotifChannel>(NOTIF_CHANNELS, "in_app");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listRules(client: any, orgId: string): Promise<CResult<NotifRule[]>> {
+  if (!client) return ok([]);
   try {
     const { data, error } = await client.from("notification_rules").select("id, trigger, channel, enabled").eq("org_id", orgId).order("created_at", { ascending: true });
     if (error) return dbe(error);
@@ -91,6 +98,7 @@ export async function listRules(client: any, orgId: string): Promise<CResult<Not
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createRule(client: any, input: { orgId: string; trigger: string; channel: NotifChannel; createdBy: string }): Promise<CResult<{ id: string }>> {
+  if (!client) return er("Cloudflare migration pending for notification rules");
   try {
     const { data, error } = await client.from("notification_rules").insert({ org_id: input.orgId, trigger: input.trigger, channel: input.channel, recipients: [], enabled: true, created_by: input.createdBy }).select("id").single();
     if (error) return dbe(error); return ok({ id: String(data.id) });
@@ -98,10 +106,12 @@ export async function createRule(client: any, input: { orgId: string; trigger: s
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setRuleEnabled(client: any, id: string, enabled: boolean): Promise<CResult<{ ok: true }>> {
+  if (!client) return er("Cloudflare migration pending for notification rules");
   try { const { error } = await client.from("notification_rules").update({ enabled }).eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteRule(client: any, id: string): Promise<CResult<{ ok: true }>> {
+  if (!client) return er("Cloudflare migration pending for notification rules");
   try { const { error } = await client.from("notification_rules").delete().eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
 

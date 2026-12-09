@@ -22,6 +22,7 @@ export interface OrgOption {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgsForOverrides(client: any): Promise<OverrideResult<OrgOption[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("organizations")
       .select("id, name, plan")
@@ -40,6 +41,7 @@ export async function listOrgsForOverrides(client: any): Promise<OverrideResult<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listCapabilityOverrides(client: any, orgId: string | null): Promise<OverrideResult<CapabilityOverride[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     let q = client.from("role_capability_overrides").select("org_id, role, capability, mode");
     q = orgId === null ? q.is("org_id", null) : q.eq("org_id", orgId);
     const { data, error } = await q;
@@ -64,6 +66,7 @@ export async function setCapabilityOverride(
   input: { orgId: string | null; role: IdentityRole; capability: Capability; mode: "grant" | "revoke"; createdBy: string },
 ): Promise<OverrideResult<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const cleared = await clearCapabilityOverride(client, input);
     if (!cleared.ok) return cleared;
     const { error } = await client.from("role_capability_overrides").insert({
@@ -87,6 +90,7 @@ export async function clearCapabilityOverride(
   input: { orgId: string | null; role: IdentityRole; capability: Capability },
 ): Promise<OverrideResult<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     let del = client.from("role_capability_overrides").delete()
       .eq("role", input.role)
       .eq("capability", input.capability);

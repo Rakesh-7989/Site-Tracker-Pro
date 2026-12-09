@@ -21,6 +21,7 @@ export type IntegrationStatus = Record<ProviderId, boolean>;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getIntegrationStatus(client: any, orgId: string): Promise<IResult<IntegrationStatus>> {
+  if (!client) return { ok: true, data: { whatsapp: false, ai: false, razorpay: false } };
   try {
     const { data, error } = await client.rpc("org_integrations_status", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -31,6 +32,7 @@ export async function getIntegrationStatus(client: any, orgId: string): Promise<
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function saveProvider(client: any, orgId: string, provider: ProviderId, config: Record<string, string>, updatedBy: string): Promise<IResult<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Cloudflare migration pending for org integrations" };
   try {
     const row: Record<string, unknown> = { org_id: orgId, updated_by: updatedBy };
     row[provider] = config;
@@ -42,6 +44,7 @@ export async function saveProvider(client: any, orgId: string, provider: Provide
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function clearProvider(client: any, orgId: string, provider: ProviderId, updatedBy: string): Promise<IResult<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Cloudflare migration pending for org integrations" };
   try {
     const patch: Record<string, unknown> = { updated_by: updatedBy };
     patch[provider] = {};

@@ -18,6 +18,7 @@ export interface SignupForPay {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getPaymentSettings(client: any): Promise<PayResult<PaymentSettings>> {
   try {
+    if (!client) return { ok: true, data: { upiId: null, payeeName: null } };
     const { data, error } = await client.rpc("get_payment_settings");
     if (error) return { ok: false, error: String(error.message ?? error) };
     const r = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
@@ -29,6 +30,7 @@ export async function getPaymentSettings(client: any): Promise<PayResult<Payment
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setPlatformSetting(client: any, key: "upi_id" | "payee_name", value: string): Promise<PayResult<true>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("set_platform_setting", { p_key: key, p_value: value });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: true };
@@ -39,6 +41,7 @@ export async function setPlatformSetting(client: any, key: "upi_id" | "payee_nam
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getSignupForPay(client: any, requestId: string): Promise<PayResult<SignupForPay>> {
   try {
+    if (!client) return { ok: true, data: { firmName: "", plan: "basic", email: "", paymentStatus: "unpaid", planAmountInr: null, paidAmountPaise: null } };
     const { data, error } = await client.rpc("get_signup_for_pay", { p_request: requestId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     const r = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
@@ -61,6 +64,7 @@ export async function getSignupForPay(client: any, requestId: string): Promise<P
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function submitPaymentClaim(client: any, requestId: string, utr: string): Promise<PayResult<true>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("submit_payment_claim", { p_request: requestId, p_utr: utr });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: true };

@@ -133,6 +133,7 @@ export async function reviewSignupRequest(client: any, requestId: string, action
 /** Owner confirms (manual) payment for a paid-plan signup. RPC mark_signup_paid (mig 104/111). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function markSignupPaid(client: any, requestId: string, status: "unpaid" | "paid" | "waived", ref?: string): Promise<SAResult<true>> {
+  if (!client) return { ok: false, error: "Cloudflare migration pending for markSignupPaid" };
   try {
     const { error } = await client.rpc("mark_signup_paid", { p_request: requestId, p_ref: ref ?? null, p_status: status });
     if (error) return { ok: false, error: String(error.message ?? error) };

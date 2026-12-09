@@ -17,6 +17,7 @@ export interface MyProfile { name: string; phone: string; company: string; jobTi
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getMyProfile(client: any, userId: string): Promise<{ ok: true; data: MyProfile } | { ok: false; error: string }> {
   try {
+    if (!client) return { ok: true, data: { name: "", phone: "", company: "", jobTitle: "", city: "", language: "en" } };
     const { data, error } = await client.from("profiles").select("name, phone, company, job_title, city, pref_language").eq("id", userId).maybeSingle();
     if (error) return { ok: false, error: String(error.message ?? error) };
     const r = (data ?? {}) as Record<string, unknown>;
@@ -31,6 +32,7 @@ export async function getMyProfile(client: any, userId: string): Promise<{ ok: t
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function completeMyProfile(client: any, p: ProfileInput): Promise<PCResult> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("complete_my_profile", {
       p_name: p.name.trim(),
       p_phone: p.phone.trim(),

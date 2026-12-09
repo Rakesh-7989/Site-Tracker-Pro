@@ -42,6 +42,7 @@ export interface Retainer {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listRetainers(client: any, projectId: string): Promise<Result<Retainer[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("retainers")
       .select("id, project_id, title, monthly_amount, status, start_date, end_date, billing_day, created_at")
@@ -68,6 +69,7 @@ export async function createRetainer(client: any, input: {
   startDate?: string; endDate?: string | null; billingDay?: number;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client
       .from("retainers")
       .insert({
@@ -87,6 +89,7 @@ export async function updateRetainer(client: any, id: string, patch: {
   status?: RetainerStatus;
 }): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {};
     if (patch.title !== undefined) row.title = patch.title;
     if (patch.monthlyAmount !== undefined) row.monthly_amount = patch.monthlyAmount;
@@ -108,6 +111,7 @@ export async function setRetainerStatus(client: any, id: string, status: Retaine
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteRetainer(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("retainers").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });

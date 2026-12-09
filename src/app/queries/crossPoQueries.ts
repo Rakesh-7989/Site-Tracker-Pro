@@ -27,6 +27,7 @@ const num = (v: unknown): number => (Number.isFinite(Number(v)) ? Number(v) : 0)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgPurchaseOrders(client: any, orgId: string): Promise<CPResult<CrossPO[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("org_purchase_orders", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: ((data ?? []) as Array<Record<string, unknown>>).map(r => ({

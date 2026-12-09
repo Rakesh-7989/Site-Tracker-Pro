@@ -389,6 +389,7 @@ export async function getProjectRiskSnapshot(client: any, projectId: string): Pr
       const rows = (cf.data.signals ?? []) as RiskSignalsRow[];
       return { ok: true, data: rows[0] ? mapRiskSignalsRow(rows[0]) : null };
     }
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client.from("project_risk_signals")
       .select("project_id,risk_score,risk_level,delay_probability,delay_days,burn_accelerating,signals,updated_at")
       .eq("project_id", projectId)

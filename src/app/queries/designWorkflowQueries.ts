@@ -50,6 +50,7 @@ const ROW_SELECT = "project_id, stage_order, review_note, reviewed_by, reviewed_
 /** Return the persisted stage row for a project (never throws; undefined when absent). */
 export async function getDesignWorkflow(client: Client, projectId: string): Promise<Result<DesignWorkflowRow | null>> {
   try {
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client
       .from("design_workflow").select(ROW_SELECT).eq("project_id", projectId).maybeSingle();
     if (error) return dbe(error);
@@ -65,6 +66,7 @@ export async function ensureDesignWorkflow(client: Client, projectId: string): P
 /** Bump the persisted stage one step toward `target` (clamped). No-op at end. */
 export async function advanceDesignWorkflow(client: Client, projectId: string, to?: DesignStageId): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const existingRes = await getDesignWorkflow(client, projectId);
     // fs not-ok propagates
     if (!existingRes.ok) return existingRes;
@@ -98,6 +100,7 @@ export async function resetDesignWorkflow(client: Client, projectId: string): Pr
 /** Low-level upsert with a merge patch; used by all mutating helpers above. */
 async function touchDesignWorkflow(client: Client, projectId: string, patch: Record<string, unknown>): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client
       .from("design_workflow")
       .upsert({ project_id: projectId, stage_order: 0, ...patch }, { onConflict: "project_id" });

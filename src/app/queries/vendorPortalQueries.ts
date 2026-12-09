@@ -24,6 +24,7 @@ export interface MPrice {
 
 export async function listVendorPOs(client: TypedSupabaseClient, vendorId: string): Promise<PResult<PO[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("purchase_orders")
       .select("id, po_no, amount, status, project_id, created_date, invoice_id, paid_amount, payment_status")
       .eq("vendor_id", vendorId)
@@ -60,6 +61,7 @@ export async function listVendorPOs(client: TypedSupabaseClient, vendorId: strin
 
 export async function listMaterialPrices(client: TypedSupabaseClient, orgId: string): Promise<PResult<MPrice[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("material_prices")
       .select("id, material, rate, effective_at, created_at").eq("org_id", orgId).order("material").limit(50);
     if (error) return { ok: false, error: String(error.message ?? error) };

@@ -72,6 +72,7 @@ export async function publishEvent(
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to publish outbox event" };
       return { ok: true, data: { eventId: String(cf.data.id) } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.rpc("publish_event", {
       p_type: input.type,
       p_org_id: input.orgId,

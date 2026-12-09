@@ -68,6 +68,7 @@ export async function listMaterialRequests(client: any, projectId: string): Prom
         createdAt: String(r.created_at ?? ""),
       })));
     }
+    if (!client) return ok([]);
     const { data, error } = await client.from("material_requests")
       .select("id, item, unit, qty, need_date, reason, status, requested_by:requested_by(name), approved_by:approved_by(name), po_id, notes, created_at")
       .eq("project_id", projectId)
@@ -100,6 +101,7 @@ export async function createMaterialRequest(client: any, input: { projectId: str
       if (!res.ok || !res.data?.id) return dbe({ message: res.error || "Failed to create material request" });
       return ok({ id: res.data.id });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("material_requests").insert({
       project_id: input.projectId, item: input.item, unit: input.unit || null, qty: input.qty,
       need_date: input.needDate || null, reason: input.reason || null, status: "requested", notes: input.notes || null,
@@ -109,7 +111,8 @@ export async function createMaterialRequest(client: any, input: { projectId: str
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function setMaterialRequestStatus(client: any, id: string, status: RequestStatus, approvedById?: string | null): Promise<Result<{ ok: true }>> {
+export async function setMaterialRequestStatus(client: any, id: string, status: RequestStatus, approvedById?: string | null): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   // status transitions are manager-gated in RLS; attaching the approver on
   // the first forward move
   const chain = client.from("material_requests").update({ status, ...(status === "approved" && approvedById ? { approved_by: approvedById } : {}) });
@@ -125,5 +128,6 @@ export const deleteMaterialRequest = (client: any, id: string) => simpleDelete(c
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function simpleDelete(client: any, table: string, id: string): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from(table).delete().eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }

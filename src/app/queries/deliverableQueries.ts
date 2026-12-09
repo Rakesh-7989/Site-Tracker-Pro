@@ -72,6 +72,7 @@ export async function listDeliverables(client: any, projectId: string): Promise<
       if (!res.ok || !res.data) return { ok: false, error: res.error ?? "Failed to load deliverables" };
       return ok(((res.data.deliverables ?? []) as Array<Record<string, unknown>>).map(mapDeliverable));
     }
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("deliverables")
       .select("id, phase_id, title, doc_type, status, due_date, owner_id, created_at, profiles(name)")
@@ -99,6 +100,7 @@ export async function createDeliverable(client: any, input: {
       if (!res.ok || !res.data) return { ok: false, error: res.error ?? "Failed to create deliverable" };
       return ok({ id: res.data.id });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("deliverables")
       .insert({
@@ -122,6 +124,7 @@ export async function updateDeliverable(client: any, id: string, patch: {
       if (!res.ok) return { ok: false, error: res.error ?? "Failed to update deliverable" };
       return ok({ ok: true });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const row: Record<string, unknown> = {};
     if (patch.title !== undefined) row.title = patch.title;
     if (patch.docType !== undefined) row.doc_type = patch.docType;
@@ -142,6 +145,7 @@ export const setDeliverableStatus = (client: any, id: string, status: Deliverabl
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteDeliverable(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("deliverables").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -153,6 +157,7 @@ export async function deleteDeliverable(client: any, id: string): Promise<Result
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listReviewRounds(client: any, deliverableId: string): Promise<Result<ReviewRound[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("review_rounds")
       .select("id, round_no, status, requested_by, comments, closed_by, closed_at, created_at, req_profiles:requested_by(name), closed_profiles:closed_by(name)")
@@ -184,6 +189,7 @@ export async function createReviewRound(client: any, input: {
   deliverableId: string; roundNo: number; requestedBy?: string | null; comments?: string;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("review_rounds")
       .insert({
@@ -199,6 +205,7 @@ export async function createReviewRound(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function closeReviewRound(client: any, id: string, closedBy: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("review_rounds").update({
       status: "closed", closed_by: closedBy, closed_at: new Date().toISOString(),
     }).eq("id", id);

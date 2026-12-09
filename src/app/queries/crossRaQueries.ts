@@ -59,6 +59,7 @@ export function crossRaRollup(rows: CrossRaBill[]): CrossRaTotals {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgRaBills(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<CrossRaBill[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const projectsRes = await listProjectsByType(client, orgId, undefined, scope);
     if (!projectsRes.ok) return projectsRes;
     if (projectsRes.data.length === 0) return { ok: true, data: [] };

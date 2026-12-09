@@ -1,11 +1,13 @@
 // SiteTrack Pro — org onboarding queries.
 
 import type { CompanySegment, ProjectType } from "@/auth";
+import { isCompanySegment } from "@/auth/segmentConfig";
 import { type OrgType } from "@/auth/orgType";
 import type { EnabledModules } from "@/modules";
 import type { SignupPlan } from "./signupQueries";
 import type { BillingPeriod } from "@/features/marketing/plans";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, cloudflareAuth, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type PResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -30,6 +32,34 @@ export interface OrgDetails {
 /** Gets the current user's org id and details. */
 export async function getMyOrg(client: TypedSupabaseClient): Promise<PResult<{ orgId: string; org: OrgDetails | null }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const me = await cloudflareAuth.me();
+      if (!me.ok || !me.user) return { ok: false, error: me.error || "Not authenticated." };
+      const org = me.organizations?.[0];
+      if (!org?.id) return { ok: false, error: "No org membership." };
+      const plan: SignupPlan | null =
+        org.plan === "basic" || org.plan === "pro" || org.plan === "business" || org.plan === "custom"
+          ? org.plan
+          : null;
+      return {
+        ok: true,
+        data: {
+          orgId: org.id,
+          org: {
+            id: org.id,
+            name: org.name,
+            contact_email: me.user.email ?? "",
+            segment: isCompanySegment(org.segment) ? org.segment : null,
+            segments: null,
+            org_type: null,
+            enabled_modules: null,
+            plan,
+            billing_period: null,
+          },
+        },
+      };
+    }
+    if (!client) return { ok: false, error: "Database client unavailable." };
     const uid = (await client.auth.getUser())?.data?.user?.id;
     if (!uid) return { ok: false, error: "Not authenticated." };
     const { data: om, error: omErr } = await client.from("org_members")
@@ -51,6 +81,7 @@ export async function updateOrg(
   orgType?: OrgType | null,
 ): Promise<PResult<void>> {
   try {
+    if (!client) return { ok: false, error: "Organization update is not yet wired for Cloudflare." };
     const patch: Record<string, unknown> = { name: name.trim(), contact_email: contactEmail.trim() };
     if (segment) patch.segment = segment;
     if (segments !== undefined) patch.segments = segments;
@@ -74,6 +105,7 @@ export async function insertOrgMembers(
   client: TypedSupabaseClient, orgId: string, members: Array<{ name: string; email: string }>,
 ): Promise<PResult<void>> {
   try {
+    if (!client) return { ok: false, error: "Bulk member insert is not yet wired for Cloudflare." };
     const rows = members.map(m => ({ org_id: orgId, name: m.name, email: m.email })) as never[];
     const { error } = await client.from("org_members").insert(rows);
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -85,6 +117,7 @@ export async function createProject(
   client: TypedSupabaseClient, orgId: string, name: string, clientName: string, startDate: string, type: ProjectType = "construction",
 ): Promise<PResult<void>> {
   try {
+    if (!client) return { ok: false, error: "Project creation is not yet wired for Cloudflare." };
     const { error } = await client.from("projects").insert({
       org_id: orgId, name: name.trim(), client_name: clientName.trim(),
       start_date: startDate, status: "active", progress: 0, type,
@@ -98,6 +131,7 @@ export async function disableFeatureFlags(
   client: TypedSupabaseClient, orgId: string, keys: string[],
 ): Promise<PResult<void>> {
   try {
+    if (!client) return { ok: false, error: "Feature flag updates are not yet wired for Cloudflare." };
     for (const key of keys) {
       const { error } = await client.from("org_feature_flags")
         .upsert({ org_id: orgId, key, enabled: false }, { onConflict: "org_id, key" });
@@ -109,6 +143,7 @@ export async function disableFeatureFlags(
 
 export async function completeOnboarding(client: TypedSupabaseClient, orgId: string): Promise<PResult<void>> {
   try {
+    if (!client) return { ok: false, error: "Onboarding completion is not yet wired for Cloudflare." };
     const { error } = await client.from("ops_toggles")
       .upsert({ org_id: orgId, key: "onboarding_done", value: "true" }, { onConflict: "org_id, key" });
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -124,6 +159,7 @@ export async function completeOnboarding(client: TypedSupabaseClient, orgId: str
  */
 export async function isOnboardingDone(client: TypedSupabaseClient, orgId: string): Promise<boolean> {
   try {
+    if (isCloudflareBackendEnabled() || !client) return true;
     const { data } = await client.from("ops_toggles")
       .select("value")
       .eq("org_id", orgId)
@@ -142,6 +178,12 @@ export async function isOnboardingDone(client: TypedSupabaseClient, orgId: strin
  */
 export async function orgHasProjects(client: TypedSupabaseClient, orgId: string): Promise<boolean> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listProjects(orgId);
+      if (!res.ok) return true;
+      return Array.isArray(res.data?.projects) && res.data.projects.length > 0;
+    }
+    if (!client) return true;
     const { data } = await client.from("projects")
       .select("id")
       .eq("org_id", orgId)

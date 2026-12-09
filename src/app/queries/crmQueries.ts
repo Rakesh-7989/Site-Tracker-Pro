@@ -170,6 +170,7 @@ export async function listOrgLeads(client: any, orgId: string): Promise<Result<L
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load leads" };
       return ok(((cf.data.leads ?? []) as Array<Record<string, unknown>>).map(r => mapLead(r)));
     }
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("leads")
       .select("id, org_id, name, company, phone, email, source, budget, stage, notes, owner_id, owner:owner_id(name), won_amount, lost_reason, created_at, updated_at")
@@ -248,6 +249,7 @@ export async function createLead(client: any, orgId: string, input: LeadInput): 
         updatedAt: now,
       });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("leads")
       .insert({ org_id: orgId, name: input.name, company: input.company ?? null, phone: input.phone ?? null, email: input.email ?? null, source: input.source ?? null, budget: input.budget ?? null, stage: input.stage ?? "new", notes: input.notes ?? null, owner_id: input.ownerId ?? null })
@@ -275,6 +277,7 @@ export async function updateLead(client: any, leadId: string, patch: Partial<Lea
         updated_at: new Date().toISOString(),
       }));
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const body: Record<string, unknown> = {};
     if (patch.name !== undefined) body.name = patch.name;
     if (patch.company !== undefined) body.company = patch.company;
@@ -314,6 +317,7 @@ export async function setLeadOwner(client: any, leadId: string, ownerId: string 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteLead(client: any, leadId: string): Promise<Result<null>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("leads").delete().eq("id", leadId);
     if (error) return dbe(error);
     return ok(null);
@@ -350,6 +354,7 @@ function mapLead(r: any): Lead {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listLeadMeetings(client: any, leadId: string): Promise<Result<LeadMeeting[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("lead_meetings")
       .select("id, lead_id, scheduled_at, agenda, outcome, notes, created_by, created_at")
@@ -369,6 +374,7 @@ export async function listLeadMeetings(client: any, leadId: string): Promise<Res
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function addMeeting(client: any, leadId: string, m: { scheduledAt: string; agenda?: string | null; notes?: string | null }, outcome: MeetingOutcome = "pending"): Promise<Result<LeadMeeting>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("lead_meetings")
       .insert({ lead_id: leadId, scheduled_at: m.scheduledAt, agenda: m.agenda ?? null, notes: m.notes ?? null, outcome })
@@ -383,6 +389,7 @@ export async function addMeeting(client: any, leadId: string, m: { scheduledAt: 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setMeetingOutcome(client: any, meetingId: string, outcome: MeetingOutcome): Promise<Result<LeadMeeting>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("lead_meetings")
       .update({ outcome })
@@ -397,6 +404,7 @@ export async function setMeetingOutcome(client: any, meetingId: string, outcome:
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteMeeting(client: any, meetingId: string): Promise<Result<null>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("lead_meetings").delete().eq("id", meetingId);
     if (error) return dbe(error);
     return ok(null);
@@ -417,6 +425,7 @@ export async function listLeadQuotations(client: any, leadId: string): Promise<R
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load quotations" };
       return ok(((cf.data.quotations ?? []) as Array<Record<string, unknown>>).map(r => quotationRow(r)));
     }
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("lead_quotations")
       .select("id, lead_id, title, amount, status, valid_until, sent_at, created_by, created_at")
@@ -455,6 +464,7 @@ export async function addQuotation(client: any, leadId: string, q: { title?: str
         createdAt: new Date().toISOString(),
       });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("lead_quotations")
       .insert({ lead_id: leadId, title: q.title ?? null, amount: q.amount, valid_until: q.validUntil ?? null, status: "draft" })
@@ -469,6 +479,7 @@ export async function addQuotation(client: any, leadId: string, q: { title?: str
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setQuoteStatus(client: any, quotId: string, status: QuoteStatus): Promise<Result<LeadQuotation>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const body: Record<string, unknown> = { status };
     if (status === "sent") body.sent_at = new Date().toISOString();
     const { data, error } = await client
@@ -486,6 +497,7 @@ export async function setQuoteStatus(client: any, quotId: string, status: QuoteS
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getQuotation(client: any, quotId: string): Promise<Result<LeadQuotation | null>> {
   try {
+    if (!client) return ok(null);
     const { data, error } = await client
       .from("lead_quotations")
       .select("id, lead_id, title, amount, status, valid_until, sent_at, created_by, created_at")
@@ -500,6 +512,7 @@ export async function getQuotation(client: any, quotId: string): Promise<Result<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteQuotation(client: any, quotId: string): Promise<Result<null>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("lead_quotations").delete().eq("id", quotId);
     if (error) return dbe(error);
     return ok(null);
@@ -515,6 +528,7 @@ function quotationRow(r: any): LeadQuotation {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listLeadAgreements(client: any, leadId: string): Promise<Result<LeadAgreement[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("lead_agreements")
       .select("id, lead_id, title, amount, status, signed_at, signed_by, notes, quotation_id, created_by, created_at")
@@ -535,6 +549,7 @@ export async function listLeadAgreements(client: any, leadId: string): Promise<R
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function addAgreement(client: any, leadId: string, a: { title?: string | null; amount: number; notes?: string | null; quotationId?: string | null }): Promise<Result<LeadAgreement>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("lead_agreements")
       .insert({ lead_id: leadId, title: a.title ?? null, amount: a.amount, notes: a.notes ?? null, status: "pending", quotation_id: a.quotationId ?? null })
@@ -549,6 +564,7 @@ export async function addAgreement(client: any, leadId: string, a: { title?: str
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setAgreementStatus(client: any, agrId: string, status: AgreementStatus, signedBy?: string): Promise<Result<LeadAgreement>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const body: Record<string, unknown> = { status };
     if (status === "signed") { body.signed_at = new Date().toISOString(); if (signedBy) body.signed_by = signedBy; }
     else { body.signed_at = null; body.signed_by = null; }
@@ -566,6 +582,7 @@ export async function setAgreementStatus(client: any, agrId: string, status: Agr
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteAgreement(client: any, agrId: string): Promise<Result<null>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("lead_agreements").delete().eq("id", agrId);
     if (error) return dbe(error);
     return ok(null);
@@ -620,6 +637,7 @@ export function acceptedQuote(quotes: LeadQuotation[]): LeadQuotation | null {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function acceptQuotationAsAgreement(client: any, quotationId: string): Promise<Result<LeadAgreement>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const q = await getQuotation(client, quotationId);
     if (!q.ok) return { ok: false, error: q.error };
     const quote = q.data;

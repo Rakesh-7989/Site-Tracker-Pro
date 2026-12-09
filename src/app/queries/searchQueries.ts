@@ -27,6 +27,7 @@ export async function globalSearch(client: any, query: string): Promise<SearchRe
   const q = query.trim();
   if (q.length < 2) return { ok: true, data: [] };
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("global_search", { p_query: q, p_limit: 30 });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: ((data ?? []) as Array<Record<string, unknown>>).map(r => ({

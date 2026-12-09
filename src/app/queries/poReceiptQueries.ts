@@ -54,6 +54,7 @@ export function isFullyDelivered(poAmount: number, receipts: Pick<PoReceipt, "am
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listPoReceipts(client: any, poId: string): Promise<RResult<PoReceipt[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("po_receipts")
       .select("id, po_id, received_date, qty, unit_price, amount, notes, received_by, received_by:received_by(name), created_at")
@@ -83,6 +84,7 @@ export async function addPoReceipt(client: any, input: {
   notes?: string | null;
 }): Promise<RResult<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const qty = Math.max(1, Number(input.qty) || 1);
     const unitPrice = Math.max(0, Number(input.unitPrice) || 0);
     const { data, error } = await client.from("po_receipts").insert({
@@ -101,6 +103,7 @@ export async function addPoReceipt(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deletePoReceipt(client: any, id: string): Promise<RResult<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("po_receipts").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });

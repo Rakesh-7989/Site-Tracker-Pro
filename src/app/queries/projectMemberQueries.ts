@@ -47,6 +47,7 @@ export async function listAvailableOrgMembers(
         .filter(r => r.profileId && !excludeProfileIds.includes(r.profileId));
       return { ok: true, data: rows };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("list_org_members", { p_org_id: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     const rows = ((data ?? []) as Array<Record<string, unknown>>)
@@ -77,6 +78,7 @@ export async function addProjectMember(
       if (!res.ok) return { ok: false, error: res.error ?? "Failed to add project member" };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client
       .from("project_members")
       .upsert(
@@ -101,6 +103,7 @@ export async function removeProjectMember(
       if (!res.ok) return { ok: false, error: res.error ?? "Failed to remove project member" };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client
       .from("project_members")
       .update({ removed_at: new Date().toISOString() })
@@ -124,6 +127,7 @@ export async function requestProjectAccess(
       if (!res.ok) return { ok: false, error: res.error ?? "Failed to request project access" };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.rpc("request_project_access", { p_project_id: projectId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };
@@ -150,6 +154,7 @@ export async function listPendingRequests(
       }));
       return { ok: true, data: requests };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("project_access_requests")
       .select("id, requester_id, created_at, profiles:requester_id (name, role)")
@@ -184,6 +189,7 @@ export async function approveRequest(
       if (!res.ok) return { ok: false, error: res.error ?? "Failed to approve access request" };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.rpc("approve_project_access", { p_request_id: requestId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };
@@ -202,6 +208,7 @@ export async function rejectRequest(
       if (!res.ok) return { ok: false, error: res.error ?? "Failed to reject access request" };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.rpc("reject_project_access", { p_request_id: requestId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

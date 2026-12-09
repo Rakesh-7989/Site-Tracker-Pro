@@ -87,6 +87,7 @@ export function crossInvoiceRollup(invoices: CrossInvoice[]): CrossInvoiceRollup
 
 export async function listOrgInvoices(client: TypedSupabaseClient, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<CrossInvoice[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     // Fetch projects in org first
     let projQ = client.from("projects").select("id").eq("org_id", orgId);
     if (scope.mode === "member") {

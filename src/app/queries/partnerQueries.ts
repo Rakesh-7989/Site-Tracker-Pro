@@ -96,6 +96,7 @@ export async function listProjectPartners(client: TypedSupabaseClient, projectId
     if (!res.ok) throw new Error(res.error || "Failed to load project partners");
     return (res.data?.partners ?? []).map(p => mapCfPartner(p, projectId));
   }
+  if (!client) return [];
   const { data, error } = await client
     .from("project_partner_orgs")
     .select("id, project_id, org_id, org_name_snapshot, scope, status, invite_code, invited_at, accepted_at")
@@ -124,6 +125,7 @@ export async function invitePartnerOrg(
     }
     return { ok: true, partner: mapCfPartner(res.data.partner, input.projectId) };
   }
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   const code = newInviteCode();
   const { data, error } = await client
     .from("project_partner_orgs")
@@ -153,6 +155,7 @@ export async function setPartnerScope(
     const res = await cloudflareApi.updatePartnerScope(resolvedProjectId, partnerId, scope);
     return res.ok ? { ok: true } : { ok: false, error: res.error || "Failed to update partner scope" };
   }
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   const { error } = await client
     .from("project_partner_orgs")
     .update({ scope })
@@ -172,6 +175,7 @@ export async function revokePartnerOrg(
     if (res.ok) partnerProjectMap.delete(partnerId);
     return res.ok ? { ok: true } : { ok: false, error: res.error || "Failed to revoke partner" };
   }
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   const { error } = await client.from("project_partner_orgs").delete().eq("id", partnerId);
   return error ? { ok: false, error: String(error.message ?? error) } : { ok: true };
 }
@@ -200,6 +204,7 @@ export async function acceptProjectPartnerInvite(
       projectName: String(extra.projectName ?? extra.project_name ?? ""),
     };
   }
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   const { data, error } = await client.rpc("accept_project_partner_invite", {
     p_code: code,
     ...(orgId ? { p_org_id: orgId } : {}),
@@ -235,6 +240,7 @@ export async function listSharedPartnerProjects(client: TypedSupabaseClient): Pr
       };
     });
   }
+  if (!client) return [];
   const { data, error } = await client
     .from("project_partner_orgs")
     .select("project_id, scope, status, accepted_at, org_name_snapshot")

@@ -242,6 +242,7 @@ export function scoreQuoteAlone(vendorRating?: number): QuoteScore {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgQuotes(client: any, orgId: string): Promise<Result<ProcurementQuote[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("procurement_quotes")
       .select("id, org_id, ffe_entry_id, project_id, vendor_id, vendor:vendor_id(name), item_name, unit_price, qty, lead_days, valid_until, status, notes, created_by, created_at")
@@ -272,6 +273,7 @@ export async function listOrgQuotes(client: any, orgId: string): Promise<Result<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listProjectQuotes(client: any, projectId: string): Promise<Result<ProcurementQuote[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("procurement_quotes")
       .select("id, org_id, ffe_entry_id, project_id, vendor_id, vendor:vendor_id(name), item_name, unit_price, qty, lead_days, valid_until, status, notes, created_by, created_at")
@@ -314,6 +316,7 @@ export async function upsertQuote(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       org_id: input.orgId,
       ffe_entry_id: input.ffeEntryId ?? null,
@@ -342,6 +345,7 @@ export async function upsertQuote(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function attachQuote(client: any, id: string, projectId: string, ffeEntryId: string, status: QuoteStatus = "received"): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("procurement_quotes")
       .update({ project_id: projectId, ffe_entry_id: ffeEntryId, status }).eq("id", id);
     if (error) return dbe(error);
@@ -352,6 +356,7 @@ export async function attachQuote(client: any, id: string, projectId: string, ff
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setQuoteStatus(client: any, id: string, status: QuoteStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("procurement_quotes").update({ status }).eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -361,6 +366,7 @@ export async function setQuoteStatus(client: any, id: string, status: QuoteStatu
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteQuote(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("procurement_quotes").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -373,6 +379,7 @@ export interface OrgProjectBrief { id: string; name: string; type: string | null
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgProjects(client: any, orgId: string, types?: readonly string[], scope: MemberProjectScope = { mode: "all" }): Promise<Result<OrgProjectBrief[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     let q = client.from("projects").select("id, name, type").eq("org_id", orgId);
     if (types && types.length > 0) q = q.in("type", [...types]);
     if (scope.mode === "member") {

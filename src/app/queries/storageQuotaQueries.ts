@@ -17,6 +17,7 @@ export async function storageByBucket(
   client: TypedSupabaseClient,
   orgId: string
 ): Promise<{ ok: boolean; data: StorageByBucket[] | null; error: string | null }> {
+  if (!client) return { ok: true, data: [], error: null };
   const { data, error } = await client.rpc('storage_usage_by_org', {
     p_org_id: orgId,
   });

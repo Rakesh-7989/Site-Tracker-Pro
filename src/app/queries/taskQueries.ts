@@ -52,6 +52,7 @@ export async function listTasks(client: any, projectId: string): Promise<TQResul
       }));
       return { ok: true, data: rows };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("tasks")
       .select("id, title, assignee_name, due_date, priority, status, version")
@@ -88,6 +89,7 @@ export async function createTask(
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create task" };
       return { ok: true, data: { id: String(cf.data.id) } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("tasks").insert({
       project_id: input.projectId,
       title: input.title,
@@ -116,6 +118,7 @@ export async function setTaskStatus(
       if (!cf.ok) return { ok: false, error: cf.error || "Failed to update task status" };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const q = client.from("tasks").update({ status }).eq("id", id);
     const guarded = opts?.expectedVersion != null;
     if (guarded) q.eq("version", opts.expectedVersion);
@@ -134,6 +137,7 @@ export async function deleteTask(client: any, id: string, projectId?: string): P
       if (!cf.ok) return { ok: false, error: cf.error || "Failed to delete task" };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("tasks").delete().eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

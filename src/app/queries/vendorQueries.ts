@@ -55,6 +55,7 @@ export async function listVendors(client: any, orgId: string): Promise<VResult<V
         })),
       };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("vendors").select("id, name, category, contact, phone, gst, rating, profile_id").eq("org_id", orgId).order("name", { ascending: true });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: ((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -82,6 +83,7 @@ export async function createVendor(client: any, input: { orgId: string; name: st
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create vendor" };
       return { ok: true, data: { id: String(cf.data.id) } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("vendors").insert({
       org_id: input.orgId, name: input.name, category: input.category || null, contact: input.contact || null,
       phone: input.phone || null, gst: input.gst || null, rating: input.rating ?? null,
@@ -93,16 +95,19 @@ export async function createVendor(client: any, input: { orgId: string; name: st
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setVendorRating(client: any, id: string, rating: number): Promise<VResult<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from("vendors").update({ rating }).eq("id", id); if (error) return { ok: false, error: String(error.message ?? error) }; return { ok: true, data: { ok: true } }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteVendor(client: any, id: string): Promise<VResult<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from("vendors").delete().eq("id", id); if (error) return { ok: false, error: String(error.message ?? error) }; return { ok: true, data: { ok: true } }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function updateVendorProfile(client: any, vendorId: string, input: { name?: string; category?: string | null; contact?: string | null; phone?: string | null; gst?: string | null }): Promise<VResult<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const patch: Record<string, unknown> = {};
     if (input.name !== undefined) patch.name = input.name;

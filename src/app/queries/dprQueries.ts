@@ -88,6 +88,7 @@ export async function listDprMessages(client: TypedSupabaseClient, orgId: string
       if (!res.ok || !res.data) return { ok: false, error: res.error ?? "Failed to load DPR messages" };
       return { ok: true, data: ((res.data.messages ?? []) as Record<string, unknown>[]).map(mapRow) };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("dpr_messages")
       .select(SELECT)
@@ -109,6 +110,7 @@ export async function getDprMessage(client: TypedSupabaseClient, orgId: string, 
       if (!res.ok || !res.data) return { ok: false, error: res.error ?? "Failed to load DPR message" };
       return { ok: true, data: res.data.message ? mapRow(res.data.message as Record<string, unknown>) : null };
     }
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client
       .from("dpr_messages")
       .select(SELECT)
@@ -141,6 +143,7 @@ export async function listDprDeliveryLog(client: TypedSupabaseClient, dprMessage
       }));
       return { ok: true, data: rows };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("dpr_delivery_log")
       .select("id, dpr_message_id, attempt_number, attempted_at, outcome, duration_ms, status_code, error_code, error_detail")
@@ -170,6 +173,7 @@ export async function getBuildnowAnchor(client: TypedSupabaseClient, projectId: 
     if (isCloudflareBackendEnabled()) {
       return { ok: true, data: null };
     }
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client.rpc("buildnow_latest_for_project", { p_project_id: projectId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     const row = Array.isArray(data) ? data[0] : data;

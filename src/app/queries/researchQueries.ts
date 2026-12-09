@@ -112,6 +112,7 @@ export async function listDocuments(client: TypedSupabaseClient, orgId: string, 
   offset?: number;
 }): Promise<Result<ResearchDocument[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     let query = client.from('research_documents')
       .select('*')
       .eq('org_id', orgId)
@@ -134,6 +135,7 @@ export async function listDocuments(client: TypedSupabaseClient, orgId: string, 
 
 export async function getDocument(client: TypedSupabaseClient, orgId: string, id: string): Promise<Result<ResearchDocument | null>> {
   try {
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client.from('research_documents')
       .select('*')
       .eq('org_id', orgId)
@@ -164,6 +166,7 @@ export async function createDocument(client: TypedSupabaseClient, input: {
   mimeType?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.from('research_documents').insert({
       org_id: input.orgId,
       project_id: input.projectId ?? null,
@@ -190,6 +193,7 @@ export async function createDocument(client: TypedSupabaseClient, input: {
 
 export async function updateDocument(client: TypedSupabaseClient, orgId: string, id: string, patch: Partial<ResearchDocument>): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const dbPatch: Record<string, unknown> = {};
     if (patch.title !== undefined) dbPatch.title = patch.title;
     if (patch.abstract !== undefined) dbPatch.abstract = patch.abstract;
@@ -217,6 +221,7 @@ export async function updateDocument(client: TypedSupabaseClient, orgId: string,
 
 export async function deleteDocument(client: TypedSupabaseClient, orgId: string, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from('research_documents').delete().eq('id', id).eq('org_id', orgId);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -227,6 +232,7 @@ export async function deleteDocument(client: TypedSupabaseClient, orgId: string,
 
 export async function listCollections(client: TypedSupabaseClient, orgId: string): Promise<Result<ResearchCollection[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from('research_collections')
       .select('*')
       .eq('org_id', orgId)
@@ -238,6 +244,7 @@ export async function listCollections(client: TypedSupabaseClient, orgId: string
 
 export async function getCollection(client: TypedSupabaseClient, orgId: string, id: string): Promise<Result<ResearchCollection | null>> {
   try {
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client.from('research_collections')
       .select('*')
       .eq('org_id', orgId)
@@ -250,6 +257,7 @@ export async function getCollection(client: TypedSupabaseClient, orgId: string, 
 
 export async function createCollection(client: TypedSupabaseClient, input: { orgId: string; name: string; description?: string | null; isPublic?: boolean }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.from('research_collections').insert({
       org_id: input.orgId,
       name: input.name,
@@ -263,6 +271,7 @@ export async function createCollection(client: TypedSupabaseClient, input: { org
 
 export async function updateCollection(client: TypedSupabaseClient, orgId: string, id: string, patch: Partial<ResearchCollection>): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const dbPatch: Record<string, unknown> = {};
     if (patch.name !== undefined) dbPatch.name = patch.name;
     if (patch.description !== undefined) dbPatch.description = patch.description;
@@ -277,6 +286,7 @@ export async function updateCollection(client: TypedSupabaseClient, orgId: strin
 
 export async function deleteCollection(client: TypedSupabaseClient, orgId: string, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from('research_collections').delete().eq('id', id).eq('org_id', orgId);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -285,6 +295,7 @@ export async function deleteCollection(client: TypedSupabaseClient, orgId: strin
 
 export async function addDocumentToCollection(client: TypedSupabaseClient, collectionId: string, documentId: string, notes?: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from('collection_documents').insert({
       collection_id: collectionId,
       document_id: documentId,
@@ -297,6 +308,7 @@ export async function addDocumentToCollection(client: TypedSupabaseClient, colle
 
 export async function removeDocumentFromCollection(client: TypedSupabaseClient, collectionId: string, documentId: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from('collection_documents').delete()
       .eq('collection_id', collectionId).eq('document_id', documentId);
     if (error) return dbe(error);
@@ -306,6 +318,7 @@ export async function removeDocumentFromCollection(client: TypedSupabaseClient, 
 
 export async function listCollectionDocuments(client: TypedSupabaseClient, collectionId: string): Promise<Result<CollectionDocument[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from('collection_documents')
       .select('collection_id, document_id, added_by, added_at, notes, sort_order')
       .eq('collection_id', collectionId)
@@ -336,6 +349,7 @@ export interface SearchFilters {
 
 export async function searchDocuments(client: TypedSupabaseClient, orgId: string, query: string, filters?: SearchFilters, limit = 20): Promise<Result<ResearchDocument[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     let q = client.from('research_documents')
       .select('*')
       .eq('org_id', orgId)

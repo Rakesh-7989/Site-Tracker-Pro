@@ -88,6 +88,7 @@ export async function listClientProjects(client: TypedSupabaseClient, email: str
         }));
       return { ok: true, data: rows };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("projects")
       .select("id, name, location, status, progress, client_email, type")
       .eq("client_email", email)
@@ -110,6 +111,7 @@ export async function listClientNotifications(client: TypedSupabaseClient): Prom
       }));
       return { ok: true, data: rows };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("notifications")
       .select("id, title, body, read_at")
       .order("created_at", { ascending: false })
@@ -283,6 +285,7 @@ export async function getClientProject(client: TypedSupabaseClient, projectId: s
         expectedEndDate: r.expected_end_date == null ? null : String(r.expected_end_date),
       } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("projects")
       .select("id, name, type, status, location, progress, client_name, description, expected_end_date")
       .eq("id", projectId)
@@ -307,6 +310,7 @@ export async function getClientProject(client: TypedSupabaseClient, projectId: s
 
 export async function listClientInvoices(client: TypedSupabaseClient, projectId: string): Promise<PResult<ClientInvoice[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     // `invoices` has no `created_at` — order by `issued_date`. `payments` is
     // polymorphic (target_type/target_id, no invoice_id FK) so payments are
     // fetched separately by target and grouped back onto invoices.
@@ -378,6 +382,7 @@ export async function listClientMilestones(client: TypedSupabaseClient, projectI
         completedDate: r.completed_date == null ? null : String(r.completed_date),
       })) };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("milestones")
       .select("id, title, status, due_date, completed_date")
       .eq("project_id", projectId)
@@ -409,6 +414,7 @@ export async function listClientDrawings(client: TypedSupabaseClient, projectId:
         previewUrl: r.preview_url == null ? null : String(r.preview_url),
       })) };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("drawings")
       .select("id, title, type, revision, notes, release_date, approval_status, preview_url")
       .eq("project_id", projectId)
@@ -431,6 +437,7 @@ export async function listClientDrawings(client: TypedSupabaseClient, projectId:
 
 export async function listClientUpdates(client: TypedSupabaseClient, projectId: string): Promise<PResult<ClientUpdate[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("site_updates")
       .select("id, notes, weather, workers_count, update_date, created_at, author:author_id(name)")
       .eq("project_id", projectId)
@@ -451,6 +458,7 @@ export async function listClientUpdates(client: TypedSupabaseClient, projectId: 
 
 export async function listClientActivity(client: TypedSupabaseClient, projectId: string): Promise<PResult<Array<{ id: string; action: string; detail: string | null; byName: string | null; createdAt: string }>>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("activity_log")
       .select("id, action, detail, by_name, created_at")
       .eq("project_id", projectId)

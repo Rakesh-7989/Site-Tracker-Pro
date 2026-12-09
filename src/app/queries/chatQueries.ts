@@ -90,6 +90,7 @@ export async function listChannels(
         })),
       };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("chat_channels")
       .select("id, name, description, is_archived, kind, scope, project_id, visibility, created_at")
       .eq("org_id", orgId)
@@ -117,6 +118,7 @@ export async function listDmPartnerNames(
   myUserId: string,
 ): Promise<CResult<Record<string, string>>> {
   if (dmChannelIds.length === 0) return { ok: true, data: {} };
+  if (!client) return { ok: true, data: {} };
   try {
     const { data: rows, error } = await client.from("chat_channel_members")
       .select("channel_id, profile_id")
@@ -151,6 +153,7 @@ export async function ensureProjectStream(
   client: any,
   projectId: string,
 ): Promise<CResult<{ id: string }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { data, error } = await client.rpc("chat_ensure_project_stream", { p_project_id: projectId });
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -165,6 +168,7 @@ export async function openDm(
   orgId: string,
   otherUserId: string,
 ): Promise<CResult<{ id: string }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { data, error } = await client.rpc("chat_open_dm", {
       p_org_id: orgId, p_other: otherUserId,
@@ -187,6 +191,7 @@ export async function createChannel(
       if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create channel" };
       return { ok: true, data: { id: res.data.id } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const isProject = !!input.projectId;
     const { data, error } = await client.from("chat_channels")
       .insert({
@@ -211,6 +216,7 @@ export async function setChannelArchived(
   channelId: string,
   archived: boolean,
 ): Promise<CResult<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { error } = await client.from("chat_channels").update({ is_archived: archived }).eq("id", channelId);
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -223,6 +229,7 @@ export async function deleteChannel(
   client: any,
   channelId: string,
 ): Promise<CResult<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { error } = await client.from("chat_channels").delete().eq("id", channelId);
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -249,6 +256,7 @@ export async function listChannelMessages(
       }));
       return { ok: true, data: all.filter(m => !m.parentId).slice(-limit) };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("chat_messages")
       .select(CHAT_SELECT)
       .eq("channel_id", channelId)
@@ -290,6 +298,7 @@ export async function postChannelMessage(
       if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to post message" };
       return { ok: true, data: { id: res.data.id } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("chat_messages")
       .insert({
         org_id: input.orgId,
@@ -313,6 +322,7 @@ export async function listThreadReplies(
   client: any,
   messageId: string,
 ): Promise<CResult<ChatMessage[]>> {
+  if (!client) return { ok: true, data: [] };
   try {
     const { data, error } = await client.from("chat_messages")
       .select(CHAT_SELECT)
@@ -329,6 +339,7 @@ export async function getChatMessage(
   client: any,
   messageId: string,
 ): Promise<CResult<ChatMessage | null>> {
+  if (!client) return { ok: true, data: null };
   try {
     const { data, error } = await client.from("chat_messages")
       .select(CHAT_SELECT)
@@ -345,6 +356,7 @@ export async function deleteChatMessage(
   client: any,
   messageId: string,
 ): Promise<CResult<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { error } = await client.from("chat_messages").delete().eq("id", messageId);
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -361,6 +373,7 @@ export async function toggleReaction(
   emoji: string,
   currentlyMine: boolean,
 ): Promise<CResult<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     if (currentlyMine) {
       const { error } = await client.from("chat_message_reactions")
@@ -383,6 +396,7 @@ export async function markChannelRead(
   channelId: string,
   userId: string,
 ): Promise<void> {
+  if (!client) return;
   try {
     await client.from("chat_channel_reads").upsert({
       channel_id: channelId, user_id: userId, last_read_at: new Date().toISOString(),
@@ -395,6 +409,7 @@ export async function fetchUnreadCounts(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   client: any,
 ): Promise<CResult<Record<string, number>>> {
+  if (!client) return { ok: true, data: {} };
   try {
     const { data, error } = await client.rpc("chat_unread_counts");
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -412,6 +427,7 @@ export async function mentionAllIds(
   client: any,
   channelId: string,
 ): Promise<CResult<string[]>> {
+  if (!client) return { ok: true, data: [] };
   try {
     const { data, error } = await client.rpc("chat_mention_all_ids", { p_channel_id: channelId });
     if (error) return { ok: false, error: String(error.message ?? error) };

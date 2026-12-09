@@ -42,6 +42,7 @@ export async function listMilestones(client: TypedSupabaseClient, projectId: str
       }));
       return { ok: true, data: rows };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("milestones")
       .select("id, title, status, due_date, completed_date, sort_order, version")
@@ -78,6 +79,7 @@ export async function createMilestone(
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create milestone" };
       return { ok: true, data: { id: String(cf.data.id) } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("milestones")
       .insert({
@@ -107,6 +109,7 @@ export async function setMilestoneStatus(
       if (!cf.ok) return { ok: false, error: cf.error || "Failed to update milestone status" };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const patch = {
       status,
       completed_date: status === "completed" ? new Date().toISOString().slice(0, 10) : null,
@@ -141,6 +144,7 @@ export async function deleteMilestone(
       if (!cf.ok) return { ok: false, error: cf.error || "Failed to delete milestone" };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("milestones").delete().eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

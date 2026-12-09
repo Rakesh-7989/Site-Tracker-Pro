@@ -66,6 +66,7 @@ export async function listTimeEntries(client: any, projectId: string): Promise<R
       if (!res.ok || !res.data) return { ok: false, error: res.error ?? "Failed to load time entries" };
       return ok(((res.data.entries ?? []) as Array<Record<string, unknown>>).map(mapTimeEntry));
     }
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("time_entries")
       .select("id, profile_id, date, activity, hours, billable, rate, notes, approval_status, approved_by, approved_at, billed, billed_invoice_id, created_at, profile:profile_id(name), phase_id")
@@ -96,6 +97,7 @@ export async function createTimeEntry(client: any, input: {
       if (!res.ok || !res.data) return { ok: false, error: res.error ?? "Failed to create time entry" };
       return ok({ id: res.data.id });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("time_entries")
       .insert({
@@ -116,6 +118,7 @@ export async function updateTimeEntry(client: any, id: string, patch: {
   rate?: number | null; notes?: string | null;
   phaseId?: string | null;
 }): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const row: Record<string, unknown> = {};
     if (patch.date !== undefined) row.date = patch.date;
@@ -133,6 +136,7 @@ export async function updateTimeEntry(client: any, id: string, patch: {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteTimeEntry(client: any, id: string): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { error } = await client.from("time_entries").delete().eq("id", id);
     if (error) return dbe(error);
@@ -143,6 +147,7 @@ export async function deleteTimeEntry(client: any, id: string): Promise<Result<{
 // Manager-gated approve_time_entry RPC (v4 C2, time:approve).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function approveTimeEntry(client: any, entryId: string, status: ApprovalStatus): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { error } = await client.rpc("approve_time_entry", { p_entry_id: entryId, p_status: status });
     if (error) return dbe(error);

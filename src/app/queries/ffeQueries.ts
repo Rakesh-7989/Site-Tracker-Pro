@@ -116,6 +116,7 @@ export const FFE_PROJECT_TYPES: readonly string[] = ["design", "interior"];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listFfeEntries(client: any, projectId: string): Promise<Result<FfeEntry[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("ffe_entries")
       .select(FFE_SELECT)
@@ -142,6 +143,7 @@ export interface FfeOrgProject {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgFfe(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<FfeOrgProject[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const projectsRes = await listProjectsByType(client, orgId, FFE_PROJECT_TYPES, scope);
     if (!projectsRes.ok) return projectsRes;
     if (projectsRes.data.length === 0) return ok([]);
@@ -261,6 +263,7 @@ export async function upsertFfeEntry(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,
       code: input.code,
@@ -290,6 +293,7 @@ export async function upsertFfeEntry(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setFfeStatus(client: any, id: string, status: FfeStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("ffe_entries").update({ status }).eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -299,6 +303,7 @@ export async function setFfeStatus(client: any, id: string, status: FfeStatus): 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteFfeEntry(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("ffe_entries").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });

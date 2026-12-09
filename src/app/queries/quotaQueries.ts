@@ -16,6 +16,7 @@ export interface QuotaRow {
 
 export async function fetchOrgQuota(client: TypedSupabaseClient, orgId: string): Promise<QueryResult<QuotaRow[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("org_quota_snapshot", { p_org_id: orgId }) as { data: Array<Record<string, unknown>> | null; error: { message: string } | null };
     if (error) return { ok: false, error: String(error.message ?? error) };
     const rows = ((data ?? []) as Array<Record<string, unknown>>).map(r => {

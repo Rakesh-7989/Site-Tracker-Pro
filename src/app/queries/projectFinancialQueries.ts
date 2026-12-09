@@ -27,6 +27,7 @@ export interface EarnedValue {
 
 export async function calculateEarnedValue(client: TypedSupabaseClient, projectId: string): Promise<Result<EarnedValue>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.rpc("calculate_earned_value", { p_project_id: projectId });
     if (error) return dbe(error);
     const row = ((data ?? []) as Record<string, unknown>[])[0] as unknown as EarnedValue | undefined;
@@ -70,6 +71,7 @@ export interface ProjectPnL {
 
 export async function getProjectPnL(client: TypedSupabaseClient, projectId: string): Promise<Result<ProjectPnL>> {
   try {
+    if (!client) return { ok: true, data: { projectId, projectName: "", contractValue: 0, billedRevenue: 0, recognizedRevenue: 0, actualCost: 0, committedCost: 0, laborCost: 0, materialCost: 0, subcontractorCost: 0, overheadCost: 0, totalCost: 0, grossProfit: 0, grossMarginPct: 0, forecastFinalCost: 0, costToComplete: 0, forecastProfit: 0, forecastMarginPct: 0, earnedValue: 0, cpi: 0, spi: 0, eac: 0, etc: 0, vac: 0 } };
     const [evRes, invRes, expRes, poRes, raRes, laborRes] = await Promise.all([
       client.rpc("calculate_earned_value", { p_project_id: projectId }),
       client.from("invoices").select("amount, gst, tds, status").eq("project_id", projectId).neq("status", "cancelled"),
@@ -181,6 +183,7 @@ function mapWip(r: Record<string, unknown>): WipAgingEntry {
 
 export async function listWipAging(client: TypedSupabaseClient, projectId: string): Promise<Result<WipAgingEntry[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("wip_aging")
       .select("id, project_id, category, description, amount, aging_days, incurred_date, billed_amount, status, created_at")
       .eq("project_id", projectId)
@@ -192,6 +195,7 @@ export async function listWipAging(client: TypedSupabaseClient, projectId: strin
 
 export async function createWipEntry(client: TypedSupabaseClient, input: { projectId: string; category: WipCategory; description?: string; amount: number; incurredDate?: string }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.from("wip_aging").insert({
       project_id: input.projectId,
       category: input.category,
@@ -206,6 +210,7 @@ export async function createWipEntry(client: TypedSupabaseClient, input: { proje
 
 export async function updateWipEntry(client: TypedSupabaseClient, id: string, patch: Partial<WipAgingEntry>): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const dbPatch: TableUpdate<"wip_aging"> = {};
     if (patch.category) dbPatch.category = patch.category;
     if (patch.description !== undefined) dbPatch.description = patch.description;
@@ -289,6 +294,7 @@ function mapForecast(r: Record<string, unknown>): CostForecast {
 
 export async function listCostForecasts(client: TypedSupabaseClient, projectId: string): Promise<Result<CostForecast[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("cost_forecasts")
       .select("id, project_id, category, original_budget, revised_budget, actual_to_date, committed, estimated_to_complete, forecast_final, variance, variance_pct, notes, forecast_by, forecast_at, version")
       .eq("project_id", projectId)
@@ -300,6 +306,7 @@ export async function listCostForecasts(client: TypedSupabaseClient, projectId: 
 
 export async function upsertCostForecast(client: TypedSupabaseClient, input: { projectId: string; category: ForecastCategory; originalBudget?: number; revisedBudget?: number; actualToDate?: number; committed?: number; estimatedToComplete?: number; notes?: string }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.from("cost_forecasts").upsert({
       project_id: input.projectId,
       category: input.category,
@@ -404,6 +411,7 @@ function mapBudgetChange(r: Record<string, unknown>): BudgetChange {
 
 export async function listBudgetChanges(client: TypedSupabaseClient, projectId: string): Promise<Result<BudgetChange[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("budget_changes")
       .select("id, project_id, change_type, category, amount, from_category, reason, approved_by, approved_at, status, created_by, created_at")
       .eq("project_id", projectId)
@@ -415,6 +423,7 @@ export async function listBudgetChanges(client: TypedSupabaseClient, projectId: 
 
 export async function createBudgetChange(client: TypedSupabaseClient, input: { projectId: string; changeType: BudgetChangeType; category: BudgetCategory; amount: number; fromCategory?: string; reason: string }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.from("budget_changes").insert({
       project_id: input.projectId,
       change_type: input.changeType,
@@ -430,6 +439,7 @@ export async function createBudgetChange(client: TypedSupabaseClient, input: { p
 
 export async function approveBudgetChange(client: TypedSupabaseClient, id: string, approved: boolean): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("budget_changes").update({
       status: approved ? "approved" : "rejected",
       approved_by: "user", // set by auth
@@ -468,6 +478,7 @@ export function computeBudgetImpact(changes: BudgetChange[]): BudgetImpact[] {
 
 export async function recomputeProjectFinancials(client: TypedSupabaseClient, projectId: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("recompute_project_financials", { p_project_id: projectId });
     if (error) return dbe(error);
     return ok({ ok: true });

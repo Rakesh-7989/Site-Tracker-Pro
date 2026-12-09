@@ -45,6 +45,7 @@ export function mbSelectionTotal(rows: RaMbEntry[]): number {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listUnlinkedMb(client: any, projectId: string): Promise<Result<RaMbEntry[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("measurement_book")
       .select("id, mb_no, page_no, description, unit, qty, rate, amount, status")
       .eq("project_id", projectId)
@@ -60,6 +61,7 @@ export async function listUnlinkedMb(client: any, projectId: string): Promise<Re
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listMbForRa(client: any, raBillId: string): Promise<Result<RaMbEntry[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("measurement_book")
       .select("id, mb_no, page_no, description, unit, qty, rate, amount, status")
       .eq("ra_bill_id", raBillId)
@@ -73,6 +75,7 @@ export async function listMbForRa(client: any, raBillId: string): Promise<Result
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function linkMbToRa(client: any, mbIds: string[], raBillId: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("measurement_book")
       .update({ ra_bill_id: raBillId })
       .in("id", mbIds);
@@ -85,6 +88,7 @@ export async function linkMbToRa(client: any, mbIds: string[], raBillId: string)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function unlinkMb(client: any, mbId: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("measurement_book").update({ ra_bill_id: null }).eq("id", mbId);
     if (error) return dbe(error);
     return { ok: true, data: { ok: true } };
@@ -97,6 +101,7 @@ export interface MbSum { totalQty: number; totalAmount: number; rowCount: number
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function sumMbForRa(client: any, raBillId: string): Promise<Result<MbSum>> {
   try {
+    if (!client) return { ok: true, data: { totalQty: 0, totalAmount: 0, rowCount: 0 } };
     const { data, error } = await client.rpc("sum_mb_for_ra", { p_ra_bill_id: raBillId });
     if (error) return dbe(error);
     const row = (data ?? [])[0] as { total_qty?: number; total_amount?: number; row_count?: number } | undefined;
@@ -118,6 +123,7 @@ export interface MbDrift {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listMbDriftsForRa(client: any, raBillId: string): Promise<Result<MbDrift[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("audit_log_v2")
       .select("id, ts, actor_name, message, before, after, resource_id")
       .eq("resource", "measurement_book")
@@ -140,6 +146,7 @@ export async function listMbDriftsForRa(client: any, raBillId: string): Promise<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function recalcAllRaBillsFromMb(client: any): Promise<Result<{ raBillId: string; oldAmount: number; newAmount: number; delta: number }[]>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.rpc("recalc_all_ra_bills_from_mb");
     if (error) return dbe(error);
     return { ok: true, data: ((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -155,6 +162,7 @@ export async function recalcAllRaBillsFromMb(client: any): Promise<Result<{ raBi
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function releaseRaRetention(client: any, raBillId: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("release_ra_retention", { p_ra_bill_id: raBillId });
     if (error) return dbe(error);
     return { ok: true, data: { ok: true } };

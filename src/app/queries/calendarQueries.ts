@@ -16,6 +16,7 @@ export interface CalItem {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgCalendar(client: any, orgId: string): Promise<CalResult<CalItem[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("org_calendar", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: ((data ?? []) as Array<Record<string, unknown>>).map(r => ({

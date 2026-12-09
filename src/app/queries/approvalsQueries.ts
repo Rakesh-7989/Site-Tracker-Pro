@@ -40,6 +40,7 @@ const n = (v: unknown): number | null => (v == null || v === "" ? null : Number.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listPendingApprovals(client: any, projectId: string): Promise<Result<PendingApproval[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const [co, ra, po] = await Promise.all([
       client.from("change_orders").select("id, no, description, cost_impact, status").eq("project_id", projectId).eq("status", "submitted"),
       client.from("ra_bills").select("id, no, subcontractor, bill_amount, status").eq("project_id", projectId).eq("status", "submitted"),
@@ -59,6 +60,7 @@ export async function listPendingApprovals(client: any, projectId: string): Prom
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function decideApproval(client: any, kind: ApprovalKind, id: string, decision: ApprovalDecision): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const meta = KIND_META[kind];
     const status = decision === "approved" ? "approved" : meta.rejectStatus;
     const { error } = await client.from(meta.table).update({ status }).eq("id", id);

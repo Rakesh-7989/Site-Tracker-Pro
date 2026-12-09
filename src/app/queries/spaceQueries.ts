@@ -117,6 +117,7 @@ export async function listSites(
   projectId?: string,
 ): Promise<Result<SpatialSite[]>> {
   try {
+    if (!client) return ok([]);
     const table = client.from("sites");
     let query = table.select("*").order("name");
     if (projectId) query = query.eq("project_id", projectId);
@@ -131,6 +132,7 @@ export async function listSites(
 /** List buildings for a site. */
 export async function listBuildings(client: TypedSupabaseClient, siteId: string): Promise<Result<SpatialBuilding[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("buildings")
       .select("*")
@@ -146,6 +148,7 @@ export async function listBuildings(client: TypedSupabaseClient, siteId: string)
 /** List floors for a building. NOTE: the 206 table is `spatial_floors`. */
 export async function listFloors(client: TypedSupabaseClient, buildingId: string): Promise<Result<SpatialFloor[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("spatial_floors")
       .select("*")
@@ -161,6 +164,7 @@ export async function listFloors(client: TypedSupabaseClient, buildingId: string
 /** List zones for a floor. */
 export async function listZones(client: TypedSupabaseClient, floorId: string): Promise<Result<SpatialZone[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("zones")
       .select("*")
@@ -176,6 +180,7 @@ export async function listZones(client: TypedSupabaseClient, floorId: string): P
 /** List rooms for a zone. */
 export async function listRooms(client: TypedSupabaseClient, zoneId: string): Promise<Result<SpatialRoom[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("rooms")
       .select("*")
@@ -212,6 +217,8 @@ export async function loadProjectHierarchy(
         rooms: ((raw?.rooms ?? []) as Array<Record<string, unknown>>).map(asRoom),
       });
     }
+
+    if (!client) return ok({ projectId, sites: [], buildings: [], floors: [], zones: [], rooms: [] });
 
     const sites = await listSites(client, projectId);
     if (!sites.ok) return sites;
@@ -292,6 +299,7 @@ export async function createSite(
       if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create site" };
       return ok({ id: res.data.id });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("sites")
       .insert({
@@ -339,6 +347,7 @@ export async function createBuilding(
       if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create building" };
       return ok({ id: res.data.id });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("buildings")
       .insert({
@@ -384,6 +393,7 @@ export async function createFloor(
       if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create floor" };
       return ok({ id: res.data.id });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("spatial_floors")
       .insert({
@@ -428,6 +438,7 @@ export async function createZone(
       if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create zone" };
       return ok({ id: res.data.id });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("zones")
       .insert({
@@ -474,6 +485,7 @@ export async function createRoom(
       if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create room" };
       return ok({ id: res.data.id });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("rooms")
       .insert({
@@ -506,6 +518,7 @@ export async function deleteSpatialNode(
       if (!res.ok) return { ok: false, error: res.error || `Failed to delete ${level}` };
       return ok({ deleted: Boolean(res.data?.deleted ?? true) });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from(LEVEL_TABLE[level]).delete().eq("id", nodeId);
     if (error) return dbe(error);
     return ok({ deleted: true });

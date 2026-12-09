@@ -2,6 +2,8 @@
 // SECURITY DEFINER RPCs added in migration 77 (org_admin_overview /
 // list_org_activity), both gated to org admins + superadmin.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type OAResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
 export interface OrgSubscription { provider: string; status: string; plan: string; currentPeriodEnd: string | null; trialEndsAt: string | null; }
@@ -30,6 +32,39 @@ const num = (v: unknown): number => (Number.isFinite(Number(v)) ? Number(v) : 0)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgOverview(client: any, orgId: string): Promise<OAResult<OrgOverview | null>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.getOrgBilling(orgId);
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load org overview." };
+      const org = cf.data.organization as Record<string, unknown> | null;
+      if (!org) return { ok: true, data: null };
+      const s = cf.data.subscription as Record<string, unknown> | null;
+      const counts = (cf.data.counts ?? {}) as Record<string, unknown>;
+      return {
+        ok: true,
+        data: {
+          name: String(org.name ?? ""),
+          slug: String(org.slug ?? ""),
+          plan: String(org.plan ?? "basic"),
+          projectCount: num(counts.projects),
+          memberCount: num(counts.members),
+          createdAt: org.created_at != null
+            ? String(org.created_at)
+            : (org.createdAt != null ? String(org.createdAt) : null),
+          sub: s == null ? null : {
+            provider: String(s.provider ?? ""),
+            status: String(s.status ?? ""),
+            plan: String(s.plan ?? org.plan ?? ""),
+            currentPeriodEnd: s.current_period_end != null
+              ? String(s.current_period_end)
+              : (s.currentPeriodEnd != null ? String(s.currentPeriodEnd) : null),
+            trialEndsAt: s.trial_ends_at != null
+              ? String(s.trial_ends_at)
+              : (s.trialEndsAt != null ? String(s.trialEndsAt) : (org.trial_ends_at != null ? String(org.trial_ends_at) : null)),
+          },
+        },
+      };
+    }
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client.rpc("org_admin_overview", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     if (!data) return { ok: true, data: null };
@@ -59,6 +94,22 @@ export async function getOrgOverview(client: any, orgId: string): Promise<OAResu
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgActivity(client: any, orgId: string, limit = 100): Promise<OAResult<OrgActivityRow[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.listAuditLogs(limit, orgId);
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load org activity." };
+      const rows = ((cf.data.logs ?? []) as Array<Record<string, unknown>>).map((r) => ({
+        id: String(r.id ?? ""),
+        actorName: String(r.actor_name ?? r.actorName ?? "System"),
+        actorRole: String(r.actor_role ?? r.actorRole ?? ""),
+        action: String(r.action ?? ""),
+        resource: String(r.resource ?? ""),
+        resourceId: (r.resource_id ?? r.resourceId) == null ? null : String(r.resource_id ?? r.resourceId),
+        message: r.message == null ? null : String(r.message),
+        ts: String(r.ts ?? r.created_at ?? r.createdAt ?? ""),
+      }));
+      return { ok: true, data: rows };
+    }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("list_org_activity", { p_org: orgId, p_limit: limit });
     if (error) return { ok: false, error: String(error.message ?? error) };
     const rows = ((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -113,6 +164,7 @@ export interface BillingFull {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgBillingFull(client: any, orgId: string): Promise<OAResult<BillingFull | null>> {
   try {
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client.rpc("get_org_billing_full", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     if (!data) return { ok: true, data: null };
@@ -123,6 +175,7 @@ export async function getOrgBillingFull(client: any, orgId: string): Promise<OAR
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgSubscriptionAlerts(client: any, orgId: string): Promise<OAResult<BillingAlert[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("get_org_subscription_alerts", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: (data ?? []) as BillingAlert[] };
@@ -133,6 +186,7 @@ export async function getOrgSubscriptionAlerts(client: any, orgId: string): Prom
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteOrganization(client: any, orgId: string): Promise<OAResult<{ deleted: string }>> {
   try {
+    if (!client) return { ok: false, error: "Organization deletion is not yet wired for Cloudflare." };
     const { data, error } = await client.rpc("delete_organization", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     if (data?.ok) return { ok: true, data: { deleted: String(data.deleted ?? "") } };

@@ -82,6 +82,7 @@ const mapMaterialStockout = (r: Record<string, unknown>): MaterialStockoutRow =>
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listCostForecast(client: any, projectId: string): Promise<Result<CostForecastRow[]>> {
   try {
+  if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("cost_forecast")
       .select("project_id, forecast_month, projected_spend, projected_overrun, confidence")
       .eq("project_id", projectId)
@@ -94,6 +95,7 @@ export async function listCostForecast(client: any, projectId: string): Promise<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function computeCostForecast(client: any, projectId: string): Promise<Result<CostForecastRow[]>> {
   try {
+  if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("compute_cost_forecast", { p_project_id: projectId });
     if (error) return dbe(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(mapCostForecast));
@@ -104,6 +106,7 @@ export async function computeCostForecast(client: any, projectId: string): Promi
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listLabourMetrics(client: any, projectId: string): Promise<Result<LabourMetricsRow[]>> {
   try {
+  if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("labour_metrics")
       .select("project_id, week_start, attendance_rate, overtime_ratio, labour_hours, labour_cost, output_units, units_per_labour_day, cost_per_unit")
       .eq("project_id", projectId)
@@ -116,6 +119,7 @@ export async function listLabourMetrics(client: any, projectId: string): Promise
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function computeLabourMetrics(client: any, projectId: string): Promise<Result<LabourMetricsRow[]>> {
   try {
+  if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("compute_labour_metrics", { p_project_id: projectId });
     if (error) return dbe(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(mapLabourMetrics));
@@ -126,6 +130,7 @@ export async function computeLabourMetrics(client: any, projectId: string): Prom
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function computeMaterialStockout(client: any, projectId: string): Promise<Result<MaterialStockoutRow[]>> {
   try {
+  if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("compute_material_stockout", { p_project_id: projectId });
     if (error) return dbe(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(mapMaterialStockout));
@@ -135,6 +140,7 @@ export async function computeMaterialStockout(client: any, projectId: string): P
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function computeOrgMaterialStockout(client: any, orgId: string): Promise<Result<OrgMaterialStockoutRow[]>> {
   try {
+  if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("compute_org_material_stockout", { p_org_id: orgId });
     if (error) return dbe(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({

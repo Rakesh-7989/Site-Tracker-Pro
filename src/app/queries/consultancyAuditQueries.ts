@@ -103,6 +103,7 @@ function mapChecklist(r: Record<string, unknown>): InspectionChecklist {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listChecklists(client: any, projectId: string): Promise<Result<InspectionChecklist[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("inspection_checklists")
       .select(CHECKLIST_SELECT)
@@ -122,6 +123,7 @@ export async function upsertChecklist(client: any, input: {
   status?: ChecklistStatus;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,
       kind: input.kind,
@@ -142,6 +144,7 @@ export async function upsertChecklist(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setChecklistStatus(client: any, id: string, status: ChecklistStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("inspection_checklists").update({ status }).eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -151,6 +154,7 @@ export async function setChecklistStatus(client: any, id: string, status: Checkl
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteChecklist(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("inspection_checklists").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -189,6 +193,7 @@ function mapResult(r: Record<string, unknown>): InspectionResult {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listResults(client: any, checklistId: string): Promise<Result<InspectionResult[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("inspection_results")
       .select(RESULT_SELECT)
@@ -209,6 +214,7 @@ export async function upsertResult(client: any, input: {
   sortOrder?: number;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       checklist_id: input.checklistId,
       item: input.item,
@@ -230,6 +236,7 @@ export async function upsertResult(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setResultVerdict(client: any, id: string, result: ResultVerdict): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("inspection_results").update({ result }).eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -239,6 +246,7 @@ export async function setResultVerdict(client: any, id: string, result: ResultVe
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteResult(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("inspection_results").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -333,6 +341,7 @@ function mapReport(r: Record<string, unknown>): ConsultancyReport {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listReports(client: any, projectId: string): Promise<Result<ConsultancyReport[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("consultancy_reports")
       .select(REPORT_SELECT)
@@ -356,6 +365,7 @@ export async function upsertReport(client: any, input: {
   periodTo?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,
       kind: input.kind,
@@ -380,6 +390,7 @@ export async function upsertReport(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setReportStatus(client: any, id: string, status: ReportStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("consultancy_reports").update({ status }).eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -389,6 +400,7 @@ export async function setReportStatus(client: any, id: string, status: ReportSta
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteReport(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("consultancy_reports").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });

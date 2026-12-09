@@ -55,6 +55,7 @@ const CONSULTANCY_TYPES = PROJECT_TYPES;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listProjectsByType(client: any, orgId: string, types: readonly string[] = CONSULTANCY_TYPES, scope: MemberProjectScope = { mode: "all" }): Promise<Result<ProjectBrief[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     let q = client
       .from("projects")
       .select("id, name, type")
@@ -92,6 +93,7 @@ export function computeUtilization(p: ProjectBrief, phases: FeePhase[], entries:
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgUtilization(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<UtilizationRow[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const projects = await listProjectsByType(client, orgId, CONSULTANCY_TYPES, scope);
     if (!projects.ok) return projects;
     if (projects.data.length === 0) return ok([]);
@@ -209,6 +211,7 @@ export function buildPhaseRows(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getProjectUtilizationByPhase(client: any, projectId: string): Promise<Result<UtilizationPhaseRow[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const [phasesRes, entriesRes, projectRes] = await Promise.all([
       client.from("fee_phases").select("id, project_id, title, fee_amount, status").eq("project_id", projectId),
       client.from("time_entries").select("id, project_id, hours, billable, rate, phase_id").eq("project_id", projectId),
@@ -231,6 +234,7 @@ export async function getProjectUtilizationByPhase(client: any, projectId: strin
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgUtilizationByPhase(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<UtilizationPhaseRow[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const projects = await listProjectsByType(client, orgId, CONSULTANCY_TYPES, scope);
     if (!projects.ok) return projects;
     if (projects.data.length === 0) return ok([]);

@@ -17,6 +17,7 @@ const asMatStatus = oneOf<MaterialStatus>(["expected", "received", "rejected"], 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listMaterials(client: any, projectId: string): Promise<Result<Material[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client.from("materials").select("id, material, quantity, supplier, delivery_date, status").eq("project_id", projectId).order("created_at", { ascending: false });
     if (error) return dbErr(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -28,6 +29,7 @@ export async function listMaterials(client: any, projectId: string): Promise<Res
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createMaterial(client: any, input: { projectId: string; material: string; quantity?: string; supplier?: string; deliveryDate?: string | null; loggedBy: string }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("materials").insert({ project_id: input.projectId, material: input.material, quantity: input.quantity || null, supplier: input.supplier || null, delivery_date: input.deliveryDate || null, logged_by: input.loggedBy }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -55,6 +57,7 @@ export async function listSafety(client: any, projectId: string): Promise<Result
         location: r.location == null ? null : String(r.location), actionTaken: r.action_taken == null ? null : String(r.action_taken), status: asSafetyStatus(r.status), incidentDate: String(r.incident_date ?? ""),
       })));
     }
+    if (!client) return ok([]);
     const { data, error } = await client.from("safety").select("id, description, severity, category, location, action_taken, status, incident_date").eq("project_id", projectId).order("incident_date", { ascending: false });
     if (error) return dbErr(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -73,6 +76,7 @@ export async function createSafety(client: any, input: { projectId: string; desc
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create safety incident" };
       return ok({ id: String(cf.data.id) });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("safety").insert({ project_id: input.projectId, description: input.description, severity: input.severity, category: input.category || null, location: input.location || null, action_taken: input.actionTaken || null, reported_by: input.reportedBy }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -98,6 +102,7 @@ export async function listInspections(client: any, projectId: string): Promise<R
         inspectorName: r.inspector_name == null ? null : String(r.inspector_name), scheduledDate: r.scheduled_date == null ? null : String(r.scheduled_date), result: asResult(r.result),
       })));
     }
+    if (!client) return ok([]);
     const { data, error } = await client.from("inspections").select("id, type, scope, inspector_name, scheduled_date, result").eq("project_id", projectId).order("scheduled_date", { ascending: false });
     if (error) return dbErr(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -116,6 +121,7 @@ export async function createInspection(client: any, input: { projectId: string; 
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create inspection" };
       return ok({ id: String(cf.data.id) });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("inspections").insert({ project_id: input.projectId, type: input.type, scope: input.scope || null, scheduled_date: input.scheduledDate || null, inspector_id: input.inspectorId, result: "pending" }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -145,6 +151,7 @@ export async function listPunch(client: any, projectId: string): Promise<Result<
         severity: asPunchSev(r.severity), assignedTo: r.assigned_to == null ? null : String(r.assigned_to), status: asPunchStatus(r.status),
       })));
     }
+    if (!client) return ok([]);
     const { data, error } = await client.from("punch").select("id, location, defect, trade, severity, assigned_to, status").eq("project_id", projectId).order("created_at", { ascending: false });
     if (error) return dbErr(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -163,6 +170,7 @@ export async function createPunch(client: any, input: { projectId: string; locat
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create punch item" };
       return ok({ id: String(cf.data.id) });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("punch").insert({ project_id: input.projectId, location: input.location, defect: input.defect, trade: input.trade || null, severity: input.severity, reported_by: input.reportedBy }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -175,10 +183,12 @@ export const deletePunch = (client: any, id: string) => simpleDelete(client, "pu
 // ── shared helpers ──────────────────────────────────────────────────────────
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function simpleUpdate(client: any, table: string, id: string, patch: Record<string, unknown>): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from(table).update(patch).eq("id", id); if (error) return dbErr(error); return ok({ ok: true }); } catch (e) { return err(e); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function simpleDelete(client: any, table: string, id: string): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from(table).delete().eq("id", id); if (error) return dbErr(error); return ok({ ok: true }); } catch (e) { return err(e); }
 }
 
@@ -192,6 +202,7 @@ const asSubStatus = oneOf<SubmittalStatus>(["pending", "approved", "approved_w_c
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listSubmittals(client: any, projectId: string): Promise<Result<Submittal[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client.from("submittals").select("id, no, type, title, description, status, submitted_by, submitted_at, reviewer_role, reviewed_by, reviewed_at, comments").eq("project_id", projectId).order("created_at", { ascending: false });
     if (error) return dbErr(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -202,6 +213,7 @@ export async function listSubmittals(client: any, projectId: string): Promise<Re
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createSubmittal(client: any, input: { projectId: string; no: string; type: SubmittalType; title: string; description?: string }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("submittals").insert({ project_id: input.projectId, no: input.no, type: input.type, title: input.title, description: input.description || null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -221,6 +233,7 @@ const asPermitStatus = oneOf<PermitStatus>(["applied", "issued", "rejected", "ex
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listPermits(client: any, projectId: string): Promise<Result<Permit[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client.from("permits").select("id, kind, issuing_authority, ref_no, applied_at, issued_at, valid_until, status, cost, notes, applied_by").eq("project_id", projectId).order("created_at", { ascending: false });
     if (error) return dbErr(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -231,6 +244,7 @@ export async function listPermits(client: any, projectId: string): Promise<Resul
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createPermit(client: any, input: { projectId: string; kind: PermitKind; issuingAuthority?: string; refNo?: string; appliedAt?: string; cost?: number }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("permits").insert({ project_id: input.projectId, kind: input.kind, issuing_authority: input.issuingAuthority || null, ref_no: input.refNo || null, applied_at: input.appliedAt || null, cost: input.cost ?? null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -249,6 +263,7 @@ export interface Worklog { id: string; date: string; activity: string; hours: nu
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listWorklogs(client: any, projectId: string): Promise<Result<Worklog[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client.from("worklogs").select("id, date, activity, hours, notes, profile_id, task_id").eq("project_id", projectId).order("date", { ascending: false }).limit(50);
     if (error) return dbErr(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -259,6 +274,7 @@ export async function listWorklogs(client: any, projectId: string): Promise<Resu
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createWorklog(client: any, input: { projectId: string; profileId: string; date: string; activity: string; hours: number; notes?: string; taskId?: string }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("worklogs").insert({ project_id: input.projectId, profile_id: input.profileId, date: input.date, activity: input.activity, hours: input.hours, notes: input.notes || null, task_id: input.taskId || null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -276,6 +292,7 @@ const asEqStatus = oneOf<EquipmentStatus>(["on_site", "demobilised", "under_main
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listEquipment(client: any, projectId: string): Promise<Result<Equipment[]>> {
   try {
+    if (!client) return ok([]);
     const { data, error } = await client.from("equipment").select("id, name, asset_no, type, ownership, rate_per_day, on_site_from, on_site_to, status, last_maintenance, next_maintenance, operator_name, notes").eq("project_id", projectId).order("name", { ascending: true });
     if (error) return dbErr(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -286,6 +303,7 @@ export async function listEquipment(client: any, projectId: string): Promise<Res
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createEquipment(client: any, input: { projectId: string; name: string; assetNo?: string; type?: string; ownership?: EquipmentOwnership; ratePerDay?: number; operatorName?: string; notes?: string }): Promise<Result<{ id: string }>> {
   try {
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("equipment").insert({ project_id: input.projectId, name: input.name, asset_no: input.assetNo || null, type: input.type || null, ownership: input.ownership || "rental", rate_per_day: input.ratePerDay ?? null, operator_name: input.operatorName || null, notes: input.notes || null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -308,6 +326,7 @@ export async function listMeasurementBook(client: any, projectId: string): Promi
         id: String(r.id), mbNo: String(r.mb_no ?? ""), pageNo: r.page_no == null ? null : Number(r.page_no), description: String(r.description ?? ""), location: r.location == null ? null : String(r.location), unit: r.unit == null ? null : String(r.unit), length: r.length == null ? null : Number(r.length), breadth: r.breadth == null ? null : Number(r.breadth), depth: r.depth == null ? null : Number(r.depth), qty: Number(r.qty ?? 0), rate: r.rate == null ? null : Number(r.rate), amount: r.amount == null ? null : Number(r.amount), status: asMbStatus(r.status), measuredAt: String(r.measured_at ?? ""), verifiedAt: r.verified_at == null ? null : String(r.verified_at), notes: r.notes == null ? null : String(r.notes),
       })));
     }
+    if (!client) return ok([]);
     const { data, error } = await client.from("measurement_book").select("id, mb_no, page_no, description, location, unit, length, breadth, depth, qty, rate, amount, status, measured_at, verified_at, notes").eq("project_id", projectId).order("measured_at", { ascending: false }).limit(100);
     if (error) return dbErr(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -326,6 +345,7 @@ export async function createMbEntry(client: any, input: { projectId: string; mbN
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create measurement book entry" };
       return ok({ id: String(cf.data.id) });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("measurement_book").insert({
       project_id: input.projectId, mb_no: input.mbNo, page_no: input.pageNo ?? null, description: input.description, location: input.location || null, unit: input.unit || null,
       length: input.length ?? null, breadth: input.breadth ?? null, depth: input.depth ?? null, qty: input.qty, rate: input.rate ?? null, notes: input.notes || null,

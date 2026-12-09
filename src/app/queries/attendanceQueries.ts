@@ -45,6 +45,7 @@ export async function listAttendance(client: any, projectId: string): Promise<Re
         })),
       };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("attendance")
       .select("id, attendee_name, attendee_kind, date, status, hours, overtime, location_id")
@@ -85,6 +86,7 @@ export async function createAttendance(
       if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to record attendance" };
       return { ok: true, data: { id: res.data.id } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("attendance").insert({
       project_id: input.projectId,
       attendee_kind: input.kind,
@@ -103,12 +105,14 @@ export async function createAttendance(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setAttendanceStatus(client: any, id: string, status: AttendanceStatus): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from("attendance").update({ status }).eq("id", id); if (error) return { ok: false, error: String(error.message ?? error) }; return { ok: true, data: { ok: true } }; }
   catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteAttendance(client: any, id: string): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from("attendance").delete().eq("id", id); if (error) return { ok: false, error: String(error.message ?? error) }; return { ok: true, data: { ok: true } }; }
   catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }
@@ -119,6 +123,7 @@ export async function deleteAttendance(client: any, id: string): Promise<Result<
 // UPDATE (which a non-PM kiosk operator could not run — 42501).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function clockOutAttendance(client: any, id: string, outTime: string, hours: number): Promise<Result<{ ok: true }>> {
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { error } = await client.rpc("kiosk_clock_out", { p_attendance_id: id, p_out_time: outTime, p_hours: hours });
     if (error) return { ok: false, error: String(error.message ?? error) };

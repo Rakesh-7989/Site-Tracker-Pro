@@ -166,6 +166,7 @@ export async function listOrgMonthlyStatement(
   scope: MemberProjectScope = { mode: "all" }
 ): Promise<Result<MonthlyStatementRow[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const projectsRes = await listProjectsByType(
       client,
       orgId,

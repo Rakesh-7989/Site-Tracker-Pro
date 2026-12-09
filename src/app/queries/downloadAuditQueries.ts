@@ -57,6 +57,7 @@ export interface UserBrief { id: string; name: string; }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function logDownloadEvent(client: any, input: DownloadEventInput): Promise<Result<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("download_events").insert({
       project_id: input.projectId,
       register: input.register,
@@ -73,6 +74,7 @@ export async function logDownloadEvent(client: any, input: DownloadEventInput): 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgProjectsBrief(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<ProjectBrief[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     let q = client
       .from("projects")
       .select("id, name, type")
@@ -100,6 +102,7 @@ const DOWNLOAD_SELECT = "id, project_id, register, ref_id, file_name, file_path,
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgDownloadEvents(client: any, orgId: string, limit = 200, scope: MemberProjectScope = { mode: "all" }): Promise<Result<DecoratedDownloadEvent[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const projectsRes = await listOrgProjectsBrief(client, orgId, scope);
     if (!projectsRes.ok) return projectsRes;
     if (projectsRes.data.length === 0) return ok([]);

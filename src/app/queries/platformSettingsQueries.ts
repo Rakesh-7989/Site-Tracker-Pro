@@ -13,6 +13,7 @@ export interface ToggleRow { id: string; key: string; value: string; }
 
 export async function listOpsToggles(client: TypedSupabaseClient): Promise<PResult<ToggleRow[]>> {
   try {
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("platform_feature_flags")
       .select("key, enabled");
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -29,6 +30,7 @@ export async function listOpsToggles(client: TypedSupabaseClient): Promise<PResu
 
 export async function upsertOpsToggle(client: TypedSupabaseClient, key: string, value: string): Promise<PResult<void>> {
   try {
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("platform_feature_flags")
       .upsert({ key, enabled: value === "true" }, { onConflict: "key" });
     if (error) return { ok: false, error: String(error.message ?? error) };
