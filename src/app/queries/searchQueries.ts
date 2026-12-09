@@ -1,6 +1,8 @@
 // SiteTrack Pro — global search query. Cross-entity via the global_search RPC
 // (migration 87), scoped to the caller's orgs.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type SearchResult = { ok: true; data: SearchHit[] } | { ok: false; error: string };
 export type SearchKind = "project" | "vendor" | "milestone" | "task";
 export interface SearchHit {
@@ -27,6 +29,21 @@ export async function globalSearch(client: any, query: string): Promise<SearchRe
   const q = query.trim();
   if (q.length < 2) return { ok: true, data: [] };
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.globalSearch(q);
+      if (!res.ok) return { ok: false, error: res.error ?? "Search failed" };
+      const rows = (res.data?.hits ?? []) as Array<Record<string, unknown>>;
+      return {
+        ok: true,
+        data: rows.map((r) => ({
+          kind: asKind(r.kind),
+          id: String(r.id),
+          projectId: r.project_id == null ? null : String(r.project_id),
+          label: String(r.label ?? ""),
+          sublabel: String(r.sublabel ?? ""),
+        })),
+      };
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("global_search", { p_query: q, p_limit: 30 });
     if (error) return { ok: false, error: String(error.message ?? error) };

@@ -779,5 +779,51 @@ export const cloudflareApi = {
       orgId,
       body: { prompt, system },
     }),
+
+  // Phase B Parity APIs
+  listMaterials: (projectId: string, orgId?: string) =>
+    cfRequest<{ materials: unknown[] }>(`/projects/${projectId}/materials`, { orgId }),
+  createMaterial: (projectId: string, input: { material: string; quantity?: string; supplier?: string; deliveryDate?: string | null }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/materials`, { method: "POST", orgId, body: input }),
+
+  listSubmittals: (projectId: string, orgId?: string) =>
+    cfRequest<{ submittals: unknown[] }>(`/projects/${projectId}/submittals`, { orgId }),
+  createSubmittal: (projectId: string, input: { no: string; type: string; title: string; description?: string }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/submittals`, { method: "POST", orgId, body: input }),
+
+  listPermits: (projectId: string, orgId?: string) =>
+    cfRequest<{ permits: unknown[] }>(`/projects/${projectId}/permits`, { orgId }),
+  createPermit: (projectId: string, input: { kind: string; issuingAuthority?: string; refNo?: string; appliedAt?: string; cost?: number }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/permits`, { method: "POST", orgId, body: input }),
+
+  listWorklogs: (projectId: string, orgId?: string) =>
+    cfRequest<{ worklogs: unknown[] }>(`/projects/${projectId}/worklogs`, { orgId }),
+  createWorklog: (projectId: string, input: { profileId?: string; date: string; activity: string; hours: number; notes?: string; taskId?: string }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/worklogs`, { method: "POST", orgId, body: input }),
+
+  listEquipment: (projectId: string, orgId?: string) =>
+    cfRequest<{ equipment: unknown[] }>(`/projects/${projectId}/equipment`, { orgId }),
+  createEquipment: (projectId: string, input: { name: string; assetNo?: string; type?: string; ownership?: string; ratePerDay?: number; operatorName?: string; notes?: string }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/equipment`, { method: "POST", orgId, body: input }),
+
+  updateInspectionResult: (projectId: string, inspectionId: string, result: string, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/inspections/${inspectionId}`, { method: "PATCH", orgId, body: { result } }),
+
+  listPendingApprovals: (projectId: string, orgId?: string) =>
+    cfRequest<{ approvals: unknown[] }>(`/projects/${projectId}/approvals`, { orgId }),
+  decideApproval: (projectId: string, kind: "changeorder" | "rabill" | "po", id: string, decision: "approved" | "rejected", orgId?: string) =>
+    cfRequest<{ ok: boolean }>(`/projects/${projectId}/approvals/decide`, { method: "POST", orgId, body: { kind, id, decision } }),
+
+  updateShareLink: (projectId: string, id: string, patch: { label?: string | null; expiresAt?: string | null; allowDownload?: boolean; maxViews?: number | null; revokedAt?: string | null }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/share-links/${id}`, { method: "PATCH", orgId, body: patch }),
+
+  getOrgAnalytics: (orgId: string) =>
+    cfRequest<{ analytics: Record<string, unknown> }>(`/orgs/${orgId}/analytics`, { orgId }),
+  getOrgCalendar: (orgId: string) =>
+    cfRequest<{ items: unknown[] }>(`/orgs/${orgId}/calendar`, { orgId }),
+  getOrgQuotas: (orgId: string) =>
+    cfRequest<{ quotas: unknown[]; storage: unknown[] }>(`/orgs/${orgId}/quotas`, { orgId }),
+  globalSearch: (query: string) =>
+    cfRequest<{ hits: unknown[] }>(`/search?q=${encodeURIComponent(query)}`),
 };
 

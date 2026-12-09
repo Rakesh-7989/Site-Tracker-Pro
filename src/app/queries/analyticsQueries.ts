@@ -1,6 +1,8 @@
 // SiteTrack Pro — org analytics queries. One aggregate via the org_analytics
 // RPC (migration 86), member-gated.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type AResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
 export interface OrgAnalytics {
@@ -24,6 +26,25 @@ function asCounts(v: unknown): Record<string, number> {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgAnalytics(client: any, orgId: string): Promise<AResult<OrgAnalytics | null>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.getOrgAnalytics(orgId);
+      if (!res.ok) return { ok: false, error: res.error ?? "Failed to load org analytics" };
+      const r = (res.data?.analytics ?? null) as Record<string, unknown> | null;
+      if (!r) return { ok: true, data: null };
+      const fin = (r.finance ?? {}) as Record<string, unknown>;
+      return {
+        ok: true,
+        data: {
+          projectCount: num(r.projectCount),
+          projectsByStatus: asCounts(r.projectsByStatus),
+          totalBudget: num(r.totalBudget),
+          avgProgress: num(r.avgProgress),
+          milestoneStatus: asCounts(r.milestoneStatus),
+          taskStatus: asCounts(r.taskStatus),
+          finance: { poTotal: num(fin.poTotal), invoiceTotal: num(fin.invoiceTotal), raBillTotal: num(fin.raBillTotal) },
+        },
+      };
+    }
     if (!client) return { ok: true, data: null };
     const { data, error } = await client.rpc("org_analytics", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };

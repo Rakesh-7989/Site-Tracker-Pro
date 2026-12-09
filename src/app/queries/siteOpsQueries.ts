@@ -17,6 +17,14 @@ const asMatStatus = oneOf<MaterialStatus>(["expected", "received", "rejected"], 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listMaterials(client: any, projectId: string): Promise<Result<Material[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listMaterials(projectId);
+      if (!res.ok) return err(res.error ?? "Failed to load materials");
+      return ok(((res.data?.materials ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id), material: String(r.material ?? ""), quantity: r.quantity == null ? null : String(r.quantity),
+        supplier: r.supplier == null ? null : String(r.supplier), deliveryDate: r.delivery_date == null ? null : String(r.delivery_date), status: asMatStatus(r.status),
+      })));
+    }
     if (!client) return ok([]);
     const { data, error } = await client.from("materials").select("id, material, quantity, supplier, delivery_date, status").eq("project_id", projectId).order("created_at", { ascending: false });
     if (error) return dbErr(error);
@@ -29,6 +37,11 @@ export async function listMaterials(client: any, projectId: string): Promise<Res
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createMaterial(client: any, input: { projectId: string; material: string; quantity?: string; supplier?: string; deliveryDate?: string | null; loggedBy: string }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createMaterial(input.projectId, { material: input.material, quantity: input.quantity, supplier: input.supplier, deliveryDate: input.deliveryDate });
+      if (!res.ok) return err(res.error ?? "Failed to create material");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("materials").insert({ project_id: input.projectId, material: input.material, quantity: input.quantity || null, supplier: input.supplier || null, delivery_date: input.deliveryDate || null, logged_by: input.loggedBy }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
@@ -127,7 +140,13 @@ export async function createInspection(client: any, input: { projectId: string; 
   } catch (e) { return err(e); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function setInspectionResult(client: any, id: string, result: InspectionResult) {
+export async function setInspectionResult(client: any, id: string, result: InspectionResult, projectId?: string) {
+  if (isCloudflareBackendEnabled()) {
+    if (!projectId) return err("projectId is required for inspection update in Cloudflare mode.");
+    const res = await cloudflareApi.updateInspectionResult(projectId, id, result);
+    if (!res.ok) return err(res.error ?? "Failed to update inspection result");
+    return ok({ ok: true });
+  }
   return simpleUpdate(client, "inspections", id, { result, conducted_date: result === "pending" ? null : new Date().toISOString().slice(0, 10), status: result === "pending" ? "scheduled" : "completed" });
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -202,6 +221,13 @@ const asSubStatus = oneOf<SubmittalStatus>(["pending", "approved", "approved_w_c
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listSubmittals(client: any, projectId: string): Promise<Result<Submittal[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listSubmittals(projectId);
+      if (!res.ok) return err(res.error ?? "Failed to load submittals");
+      return ok(((res.data?.submittals ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id), no: String(r.no ?? ""), type: asSubType(r.type), title: String(r.title ?? ""), description: r.description == null ? null : String(r.description), status: asSubStatus(r.status), submittedBy: r.submitted_by == null ? null : String(r.submitted_by), submittedAt: r.submitted_at == null ? null : String(r.submitted_at), reviewerRole: r.reviewer_role == null ? null : String(r.reviewer_role), reviewedBy: r.reviewed_by == null ? null : String(r.reviewed_by), reviewedAt: r.reviewed_at == null ? null : String(r.reviewed_at), comments: r.comments == null ? null : String(r.comments),
+      })));
+    }
     if (!client) return ok([]);
     const { data, error } = await client.from("submittals").select("id, no, type, title, description, status, submitted_by, submitted_at, reviewer_role, reviewed_by, reviewed_at, comments").eq("project_id", projectId).order("created_at", { ascending: false });
     if (error) return dbErr(error);
@@ -213,6 +239,11 @@ export async function listSubmittals(client: any, projectId: string): Promise<Re
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createSubmittal(client: any, input: { projectId: string; no: string; type: SubmittalType; title: string; description?: string }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createSubmittal(input.projectId, { no: input.no, type: input.type, title: input.title, description: input.description });
+      if (!res.ok) return err(res.error ?? "Failed to create submittal");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("submittals").insert({ project_id: input.projectId, no: input.no, type: input.type, title: input.title, description: input.description || null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
@@ -233,6 +264,13 @@ const asPermitStatus = oneOf<PermitStatus>(["applied", "issued", "rejected", "ex
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listPermits(client: any, projectId: string): Promise<Result<Permit[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listPermits(projectId);
+      if (!res.ok) return err(res.error ?? "Failed to load permits");
+      return ok(((res.data?.permits ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id), kind: asPermitKind(r.kind), issuingAuthority: r.issuing_authority == null ? null : String(r.issuing_authority), refNo: r.ref_no == null ? null : String(r.ref_no), appliedAt: r.applied_at == null ? null : String(r.applied_at), issuedAt: r.issued_at == null ? null : String(r.issued_at), validUntil: r.valid_until == null ? null : String(r.valid_until), status: asPermitStatus(r.status), cost: r.cost == null ? null : Number(r.cost), notes: r.notes == null ? null : String(r.notes), appliedBy: r.applied_by == null ? null : String(r.applied_by),
+      })));
+    }
     if (!client) return ok([]);
     const { data, error } = await client.from("permits").select("id, kind, issuing_authority, ref_no, applied_at, issued_at, valid_until, status, cost, notes, applied_by").eq("project_id", projectId).order("created_at", { ascending: false });
     if (error) return dbErr(error);
@@ -244,6 +282,11 @@ export async function listPermits(client: any, projectId: string): Promise<Resul
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createPermit(client: any, input: { projectId: string; kind: PermitKind; issuingAuthority?: string; refNo?: string; appliedAt?: string; cost?: number }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createPermit(input.projectId, { kind: input.kind, issuingAuthority: input.issuingAuthority, refNo: input.refNo, appliedAt: input.appliedAt, cost: input.cost });
+      if (!res.ok) return err(res.error ?? "Failed to create permit");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("permits").insert({ project_id: input.projectId, kind: input.kind, issuing_authority: input.issuingAuthority || null, ref_no: input.refNo || null, applied_at: input.appliedAt || null, cost: input.cost ?? null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
@@ -263,6 +306,13 @@ export interface Worklog { id: string; date: string; activity: string; hours: nu
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listWorklogs(client: any, projectId: string): Promise<Result<Worklog[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listWorklogs(projectId);
+      if (!res.ok) return err(res.error ?? "Failed to load worklogs");
+      return ok(((res.data?.worklogs ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id), date: String(r.date ?? ""), activity: String(r.activity ?? ""), hours: Number(r.hours ?? 0), notes: r.notes == null ? null : String(r.notes), profileId: String(r.profile_id ?? ""), taskId: r.task_id == null ? null : String(r.task_id),
+      })));
+    }
     if (!client) return ok([]);
     const { data, error } = await client.from("worklogs").select("id, date, activity, hours, notes, profile_id, task_id").eq("project_id", projectId).order("date", { ascending: false }).limit(50);
     if (error) return dbErr(error);
@@ -274,6 +324,11 @@ export async function listWorklogs(client: any, projectId: string): Promise<Resu
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createWorklog(client: any, input: { projectId: string; profileId: string; date: string; activity: string; hours: number; notes?: string; taskId?: string }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createWorklog(input.projectId, { profileId: input.profileId, date: input.date, activity: input.activity, hours: input.hours, notes: input.notes, taskId: input.taskId });
+      if (!res.ok) return err(res.error ?? "Failed to create worklog");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("worklogs").insert({ project_id: input.projectId, profile_id: input.profileId, date: input.date, activity: input.activity, hours: input.hours, notes: input.notes || null, task_id: input.taskId || null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
@@ -292,6 +347,13 @@ const asEqStatus = oneOf<EquipmentStatus>(["on_site", "demobilised", "under_main
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listEquipment(client: any, projectId: string): Promise<Result<Equipment[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listEquipment(projectId);
+      if (!res.ok) return err(res.error ?? "Failed to load equipment");
+      return ok(((res.data?.equipment ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id), name: String(r.name ?? ""), assetNo: r.asset_no == null ? null : String(r.asset_no), type: r.type == null ? null : String(r.type), ownership: asEqOwn(r.ownership), ratePerDay: r.rate_per_day == null ? null : Number(r.rate_per_day), onSiteFrom: r.on_site_from == null ? null : String(r.on_site_from), onSiteTo: r.on_site_to == null ? null : String(r.on_site_to), status: asEqStatus(r.status), lastMaintenance: r.last_maintenance == null ? null : String(r.last_maintenance), nextMaintenance: r.next_maintenance == null ? null : String(r.next_maintenance), operatorName: r.operator_name == null ? null : String(r.operator_name), notes: r.notes == null ? null : String(r.notes),
+      })));
+    }
     if (!client) return ok([]);
     const { data, error } = await client.from("equipment").select("id, name, asset_no, type, ownership, rate_per_day, on_site_from, on_site_to, status, last_maintenance, next_maintenance, operator_name, notes").eq("project_id", projectId).order("name", { ascending: true });
     if (error) return dbErr(error);
@@ -303,6 +365,11 @@ export async function listEquipment(client: any, projectId: string): Promise<Res
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createEquipment(client: any, input: { projectId: string; name: string; assetNo?: string; type?: string; ownership?: EquipmentOwnership; ratePerDay?: number; operatorName?: string; notes?: string }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createEquipment(input.projectId, { name: input.name, assetNo: input.assetNo, type: input.type, ownership: input.ownership, ratePerDay: input.ratePerDay, operatorName: input.operatorName, notes: input.notes });
+      if (!res.ok) return err(res.error ?? "Failed to create equipment");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("equipment").insert({ project_id: input.projectId, name: input.name, asset_no: input.assetNo || null, type: input.type || null, ownership: input.ownership || "rental", rate_per_day: input.ratePerDay ?? null, operator_name: input.operatorName || null, notes: input.notes || null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });

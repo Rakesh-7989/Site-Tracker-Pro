@@ -37,6 +37,7 @@ import { TaskAndMilestoneRepository } from "./repositories/taskAndMilestoneRepos
 import { SiteOpsExtendedRepository } from "./repositories/siteOpsExtendedRepository";
 import { CrmAndPortalRepository } from "./repositories/crmAndPortalRepository";
 import { Phase7OperationsRepository, type AttendanceKind, type AttendanceStatus, type BoqStatus, type InventoryDirection } from "./repositories/phase7OperationsRepository";
+import { PhaseBParityRepository } from "./repositories/phaseBParityRepository";
 import {
   Phase8SiteControlsRepository,
   type ChangeOrderStatus,
@@ -1564,6 +1565,14 @@ export default {
             });
             return json({ ok: true, id }, 201);
           }
+          if (request.method === "PATCH" && itemId) {
+            const body = (await request.json()) as { result?: string };
+            if (!body.result) return json({ ok: false, error: "result is required" }, 400);
+            const phaseB = new PhaseBParityRepository(env.DB);
+            const updated = await phaseB.updateInspectionResult(ctx, projectId, itemId, body.result);
+            if (!updated) return json({ ok: false, error: "Inspection not found" }, 404);
+            return json({ ok: true, id: itemId });
+          }
         }
 
         if (subresource === "punch") {
@@ -2435,6 +2444,133 @@ export default {
           }
           return json({ ok: true, id: requestId, status: decision });
         }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // ── PHASE B PARITY ROUTES (SITE OPS, APPROVALS, ANALYTICS, CALENDAR, SEARCH, QUOTAS) ─
+
+    const phaseBProjMatch = url.pathname.match(
+      /^\/api\/projects\/([^/]+)\/(materials|submittals|permits|worklogs|equipment|approvals)(?:\/(decide))?$/
+    );
+    if (phaseBProjMatch) {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const { ctx } = tenant;
+      const [, projectId, subresource, action] = phaseBProjMatch;
+      const phaseB = new PhaseBParityRepository(env.DB);
+
+      try {
+        if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS") {
+          assertWriteRole(ctx);
+        }
+
+        if (subresource === "materials") {
+          if (request.method === "GET") return json({ ok: true, materials: await phaseB.listMaterials(ctx, projectId) });
+          if (request.method === "POST") {
+            const body = (await request.json()) as { material?: string; quantity?: string; supplier?: string; deliveryDate?: string | null };
+            if (!body.material) return json({ ok: false, error: "material is required" }, 400);
+            const id = `mat_${crypto.randomUUID()}`;
+            await phaseB.createMaterial(ctx, projectId, { id, material: body.material, quantity: body.quantity, supplier: body.supplier, deliveryDate: body.deliveryDate });
+            return json({ ok: true, id }, 201);
+          }
+        }
+
+        if (subresource === "submittals") {
+          if (request.method === "GET") return json({ ok: true, submittals: await phaseB.listSubmittals(ctx, projectId) });
+          if (request.method === "POST") {
+            const body = (await request.json()) as { no?: string; type?: string; title?: string; description?: string };
+            if (!body.no || !body.type || !body.title) return json({ ok: false, error: "no, type, and title are required" }, 400);
+            const id = `sub_${crypto.randomUUID()}`;
+            await phaseB.createSubmittal(ctx, projectId, { id, no: body.no, type: body.type, title: body.title, description: body.description });
+            return json({ ok: true, id }, 201);
+          }
+        }
+
+        if (subresource === "permits") {
+          if (request.method === "GET") return json({ ok: true, permits: await phaseB.listPermits(ctx, projectId) });
+          if (request.method === "POST") {
+            const body = (await request.json()) as { kind?: string; issuingAuthority?: string; refNo?: string; appliedAt?: string; cost?: number };
+            if (!body.kind) return json({ ok: false, error: "kind is required" }, 400);
+            const id = `prm_${crypto.randomUUID()}`;
+            await phaseB.createPermit(ctx, projectId, { id, kind: body.kind, issuingAuthority: body.issuingAuthority, refNo: body.refNo, appliedAt: body.appliedAt, cost: body.cost });
+            return json({ ok: true, id }, 201);
+          }
+        }
+
+        if (subresource === "worklogs") {
+          if (request.method === "GET") return json({ ok: true, worklogs: await phaseB.listWorklogs(ctx, projectId) });
+          if (request.method === "POST") {
+            const body = (await request.json()) as { profileId?: string; date?: string; activity?: string; hours?: number; notes?: string; taskId?: string };
+            if (!body.date || !body.activity || typeof body.hours !== "number") {
+              return json({ ok: false, error: "date, activity, and hours are required" }, 400);
+            }
+            const id = `wrk_${crypto.randomUUID()}`;
+            await phaseB.createWorklog(ctx, projectId, { id, profileId: body.profileId, date: body.date, activity: body.activity, hours: body.hours, notes: body.notes, taskId: body.taskId });
+            return json({ ok: true, id }, 201);
+          }
+        }
+
+        if (subresource === "equipment") {
+          if (request.method === "GET") return json({ ok: true, equipment: await phaseB.listEquipment(ctx, projectId) });
+          if (request.method === "POST") {
+            const body = (await request.json()) as { name?: string; assetNo?: string; type?: string; ownership?: string; ratePerDay?: number; operatorName?: string; notes?: string };
+            if (!body.name) return json({ ok: false, error: "name is required" }, 400);
+            const id = `eqp_${crypto.randomUUID()}`;
+            await phaseB.createEquipment(ctx, projectId, { id, name: body.name, assetNo: body.assetNo, type: body.type, ownership: body.ownership, ratePerDay: body.ratePerDay, operatorName: body.operatorName, notes: body.notes });
+            return json({ ok: true, id }, 201);
+          }
+        }
+
+        if (subresource === "approvals") {
+          if (!action && request.method === "GET") {
+            return json({ ok: true, approvals: await phaseB.listPendingApprovals(ctx, projectId) });
+          }
+          if (action === "decide" && request.method === "POST") {
+            const body = (await request.json()) as { kind?: "changeorder" | "rabill" | "po"; id?: string; decision?: "approved" | "rejected" };
+            if (!body.kind || !body.id || !body.decision) {
+              return json({ ok: false, error: "kind, id, and decision are required" }, 400);
+            }
+            const ok = await phaseB.decideApproval(ctx, projectId, body.kind, body.id, body.decision);
+            if (!ok) return json({ ok: false, error: "Approval item not found" }, 404);
+            return json({ ok: true });
+          }
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    const phaseBOrgMatch = url.pathname.match(/^\/api\/orgs\/([^/]+)\/(analytics|calendar|quotas)$/);
+    if (phaseBOrgMatch && request.method === "GET") {
+      const [, orgId, kind] = phaseBOrgMatch;
+      const tenant = await requireTenantContext(orgId);
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const phaseB = new PhaseBParityRepository(env.DB);
+      try {
+        if (kind === "analytics") return json({ ok: true, analytics: await phaseB.getOrgAnalytics(tenant.ctx, orgId) });
+        if (kind === "calendar") return json({ ok: true, items: await phaseB.getOrgCalendar(tenant.ctx, orgId) });
+        if (kind === "quotas") {
+          const data = await phaseB.getOrgQuotas(tenant.ctx, orgId);
+          return json({ ok: true, ...data });
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/search" && request.method === "GET") {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const q = (url.searchParams.get("q") || "").trim();
+      if (q.length < 2) return json({ ok: true, hits: [] });
+      const phaseB = new PhaseBParityRepository(env.DB);
+      try {
+        return json({ ok: true, hits: await phaseB.globalSearch(tenant.ctx, q) });
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);

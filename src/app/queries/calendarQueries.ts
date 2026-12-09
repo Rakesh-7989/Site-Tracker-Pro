@@ -1,6 +1,8 @@
 // SiteTrack Pro — org calendar queries. Unified dated items (milestones +
 // tasks) across the org's projects via the org_calendar RPC (migration 85).
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type CalResult<T> = { ok: true; data: T } | { ok: false; error: string };
 export type CalKind = "milestone" | "task" | "noc";
 export interface CalItem {
@@ -16,6 +18,23 @@ export interface CalItem {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgCalendar(client: any, orgId: string): Promise<CalResult<CalItem[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.getOrgCalendar(orgId);
+      if (!res.ok) return { ok: false, error: res.error ?? "Failed to load org calendar" };
+      const rows = (res.data?.items ?? []) as Array<Record<string, unknown>>;
+      return {
+        ok: true,
+        data: rows.map((r) => ({
+          kind: (r.kind === "task" ? "task" : r.kind === "noc" ? "noc" : "milestone") as CalKind,
+          id: String(r.id),
+          projectId: String(r.project_id ?? ""),
+          projectName: String(r.project_name ?? ""),
+          title: String(r.title ?? ""),
+          dueDate: String(r.due_date ?? "").slice(0, 10),
+          status: String(r.status ?? ""),
+        })),
+      };
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("org_calendar", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };

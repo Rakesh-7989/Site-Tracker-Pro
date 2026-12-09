@@ -6,6 +6,8 @@
 // (validate_share_link / share_project_payload RPC wrappers). Mirrors the
 // Result<T> client-injected pattern of researchQueries / designQueries.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
 const er = (e: unknown): Result<never> => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
@@ -349,6 +351,22 @@ export function newShareToken(): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listShareLinks(client: any, projectId: string): Promise<Result<ShareLink[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listShareLinks(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load share links");
+      return ok(((res.data?.shareLinks ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        projectId: String(r.project_id ?? projectId),
+        token: String(r.token ?? ""),
+        label: r.label == null ? null : String(r.label),
+        expiresAt: r.expires_at == null ? null : String(r.expires_at),
+        revokedAt: r.revoked_at == null ? null : String(r.revoked_at),
+        allowDownload: r.allow_download !== 0 && r.allow_download !== false,
+        maxViews: r.max_views == null ? null : Number(r.max_views),
+        views: Number(r.views ?? 0),
+        createdAt: String(r.created_at ?? ""),
+      })));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("share_links")
@@ -383,6 +401,16 @@ export async function createShareLink(client: any, input: {
   needOtp?: boolean;
 }): Promise<Result<{ id: string; token: string; otp: string | null }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createShareLink(input.projectId, {
+        label: input.label ?? undefined,
+        allowDownload: input.allowDownload,
+        expiresAt: input.expiresAt ?? undefined,
+        maxViews: input.maxViews ?? undefined,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to create share link");
+      return ok({ id: String(res.data?.id ?? ""), token: String(res.data?.token ?? ""), otp: null });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.rpc("create_share_link", {
       p_project_id: input.projectId,
@@ -445,6 +473,18 @@ export interface HandoverSignature {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listHandoverSignatures(client: any, projectId: string): Promise<Result<HandoverSignature[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listHandoverSignatures(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load handover signatures");
+      return ok(((res.data?.signatures ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        projectId: String(r.project_id ?? projectId),
+        orgId: String(r.org_id ?? ""),
+        signedByName: r.signed_by == null ? null : String(r.signed_by),
+        signature: String(r.signature_data ?? r.signature ?? ""),
+        signedAt: String(r.signed_at ?? ""),
+      })));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("handover_signatures")
@@ -471,6 +511,11 @@ export async function addHandoverSignature(client: any, input: {
   signature: string;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createHandoverSignature(input.projectId, { signatureData: input.signature }, input.orgId);
+      if (!res.ok) return er(res.error ?? "Failed to save handover signature");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.from("handover_signatures").insert({
       project_id: input.projectId,

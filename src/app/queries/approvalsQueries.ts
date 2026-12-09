@@ -3,6 +3,7 @@
 // approval. Reads/writes only already-bridged tables (no new migration).
 
 import type { Capability } from "@/auth";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -40,6 +41,20 @@ const n = (v: unknown): number | null => (v == null || v === "" ? null : Number.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listPendingApprovals(client: any, projectId: string): Promise<Result<PendingApproval[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listPendingApprovals(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load pending approvals");
+      const rows = (res.data?.approvals ?? []) as Array<Record<string, unknown>>;
+      return ok(
+        rows.map((r) => ({
+          id: String(r.id),
+          kind: r.kind as ApprovalKind,
+          ref: String(r.ref ?? ""),
+          title: String(r.title ?? ""),
+          amount: n(r.amount),
+        }))
+      );
+    }
     if (!client) return { ok: true, data: [] };
     const [co, ra, po] = await Promise.all([
       client.from("change_orders").select("id, no, description, cost_impact, status").eq("project_id", projectId).eq("status", "submitted"),
@@ -58,8 +73,14 @@ export async function listPendingApprovals(client: any, projectId: string): Prom
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function decideApproval(client: any, kind: ApprovalKind, id: string, decision: ApprovalDecision): Promise<Result<{ ok: true }>> {
+export async function decideApproval(client: any, kind: ApprovalKind, id: string, decision: ApprovalDecision, projectId?: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      if (!projectId) return { ok: false, error: "projectId is required for approval decision in Cloudflare mode." };
+      const res = await cloudflareApi.decideApproval(projectId, kind, id, decision);
+      if (!res.ok) return er(res.error ?? "Failed to update approval");
+      return ok({ ok: true });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const meta = KIND_META[kind];
     const status = decision === "approved" ? "approved" : meta.rejectStatus;

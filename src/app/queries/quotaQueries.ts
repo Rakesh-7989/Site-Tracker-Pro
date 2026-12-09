@@ -6,6 +6,7 @@
 
 import type { QueryResult } from "./queries";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export interface QuotaRow {
   resource: "users" | "projects" | "storage" | "deliverables" | "crm_leads";
@@ -16,6 +17,17 @@ export interface QuotaRow {
 
 export async function fetchOrgQuota(client: TypedSupabaseClient, orgId: string): Promise<QueryResult<QuotaRow[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.getOrgQuotas(orgId);
+      if (!res.ok) return { ok: false, error: res.error ?? "Failed to fetch org quotas" };
+      const rows = ((res.data?.quotas ?? []) as Array<Record<string, unknown>>).map((r) => ({
+        resource: String(r.resource) as QuotaRow["resource"],
+        currentCount: Number(r.current_count ?? 0),
+        maxAllowed: r.max_allowed === null ? null : Number(r.max_allowed),
+        atQuota: Boolean(r.at_quota),
+      }));
+      return { ok: true, data: rows };
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("org_quota_snapshot", { p_org_id: orgId }) as { data: Array<Record<string, unknown>> | null; error: { message: string } | null };
     if (error) return { ok: false, error: String(error.message ?? error) };
