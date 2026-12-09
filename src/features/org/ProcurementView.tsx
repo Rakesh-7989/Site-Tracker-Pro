@@ -13,6 +13,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { PlanGate, useOrgSwitcher, useCan } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
 import { memberProjectScope } from "@/app/queries/queries";
@@ -71,12 +73,12 @@ function ProcurementInner(): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     if (!orgId) { setError("No active organization."); setLoading(false); return; }
     const [projRes, quoteRes, vendorRes] = await Promise.all([
-      listOrgProjects(client, orgId, undefined, memberProjectScope(session)),
-      listOrgQuotes(client, orgId),
-      listVendors(client, orgId),
+      listOrgProjects(client as TypedSupabaseClient, orgId, undefined, memberProjectScope(session)),
+      listOrgQuotes(client as TypedSupabaseClient, orgId),
+      listVendors(client as TypedSupabaseClient, orgId),
     ]);
     if (!projRes.ok) { setError(projRes.error); setLoading(false); return; }
     if (!quoteRes.ok) { setError(quoteRes.error); setLoading(false); return; }
@@ -91,8 +93,8 @@ function ProcurementInner(): JSX.Element {
 
   const reloadFfe = useCallback(async (projectId: string) => {
     const client = await getClient();
-    if (!client) return;
-    const res = await listFfeEntries(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await listFfeEntries(client as TypedSupabaseClient, projectId);
     if (res.ok) setFfe(res.data); else setError(res.error);
   }, []);
 

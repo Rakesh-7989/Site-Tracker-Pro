@@ -13,6 +13,8 @@ import { listOrgMembers } from "@/app/queries/orgMemberQueries";
 import type { MentionCandidate } from "@/app/queries/chatQueries";
 import { ChatStream } from "@/features/shared/ChatStream";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export function MessagesTab({ projectId }: { projectId: string }): JSX.Element {
   const t = useT();
@@ -30,8 +32,8 @@ export function MessagesTab({ projectId }: { projectId: string }): JSX.Element {
     if (!orgId || !session) return;
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await ensureProjectStream(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await ensureProjectStream(client as TypedSupabaseClient, projectId);
     if (res.ok) setChannelId(res.data.id);
     else setError(res.error);
     setLoading(false);
@@ -45,8 +47,8 @@ export function MessagesTab({ projectId }: { projectId: string }): JSX.Element {
     let cancelled = false;
     void (async () => {
       const client = await getClient();
-      if (!client || cancelled) return;
-      const res = await listOrgMembers(client, orgId);
+      if ((!client && !isCloudflareBackendEnabled()) || cancelled) return;
+      const res = await listOrgMembers(client as TypedSupabaseClient, orgId);
       if (!cancelled && res.ok) {
         setMembers(res.data.filter(m => m.active).map(m => ({ profileId: m.profileId, name: m.name })));
       }

@@ -1,5 +1,6 @@
 // SiteTrack Pro - Account / Security (/settings/security).
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 //
 // Self-service two-factor auth (TOTP). Any signed-in user can enable 2FA with
 // an authenticator app; admins are nudged to. Uses the free Supabase MFA API
@@ -29,7 +30,8 @@ export function SecurityView(): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client) { setFactors([]); setLoading(false); return; }
     const res = await listMfaFactors(client);
     if (res.ok) setFactors(res.factors); else setError(res.error);
     setLoading(false);
@@ -44,7 +46,8 @@ export function SecurityView(): JSX.Element {
   const startEnroll = async () => {
     setBusy(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setBusy(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(false); return; }
+    if (!client) { setError("Two-factor authentication requires Supabase Auth."); setBusy(false); return; }
     const res = await enrollMfa(client, "Authenticator");
     setBusy(false);
     if (res.ok) setEnroll({ factorId: res.factorId, qrCode: res.qrCode, secret: res.secret });
@@ -55,7 +58,8 @@ export function SecurityView(): JSX.Element {
     if (!enroll) return;
     setBusy(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setBusy(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(false); return; }
+    if (!client) { setError("Two-factor authentication requires Supabase Auth."); setBusy(false); return; }
     const res = await verifyMfa(client, enroll.factorId, code);
     setBusy(false);
     if (res.ok) { setEnroll(null); setCode(""); await reload(); }
@@ -66,7 +70,8 @@ export function SecurityView(): JSX.Element {
     if (!window.confirm("Turn off two-factor authentication for this account?")) return;
     setBusy(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setBusy(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(false); return; }
+    if (!client) { setError("Two-factor authentication requires Supabase Auth."); setBusy(false); return; }
     const res = await unenrollMfa(client, factorId);
     setBusy(false);
     if (res.ok) await reload(); else setError(res.error);

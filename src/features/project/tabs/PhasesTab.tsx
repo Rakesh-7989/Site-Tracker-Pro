@@ -4,6 +4,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useCan, useOrgSwitcher } from "@/auth";
 import { useAction } from "@/hooks/useAction";
 import { Card, Button, Badge, Spinner, Alert } from "@/components/ui/atoms";
@@ -39,8 +41,8 @@ export function PhasesTab({ projectId }: { projectId: string }): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listFeePhases(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listFeePhases(client as TypedSupabaseClient, projectId);
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [projectId]);

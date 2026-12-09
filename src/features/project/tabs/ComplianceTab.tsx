@@ -10,6 +10,8 @@ import { listCompliance, createCompliance, setComplianceStatus, deleteCompliance
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 const KIND_OPTS = [{ value: "rera", label: "RERA" }, { value: "gst", label: "GST" }, { value: "epfo", label: "EPFO" }, { value: "pan", label: "PAN" }, { value: "other", label: "Other" }];
 const STATUS_OPTS = [{ value: "pending", label: "Pending" }, { value: "filed", label: "Filed" }, { value: "accepted", label: "Accepted" }, { value: "rejected", label: "Rejected" }, { value: "expired", label: "Expired" }, { value: "renewal_due", label: "Renewal due" }];
@@ -30,8 +32,8 @@ export function ComplianceTab({ projectId, orgId }: { projectId: string; orgId: 
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listCompliance(client, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listCompliance(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
   const { busy, run } = useAction(reload, setError);

@@ -10,6 +10,8 @@ import { listPendingApprovals, decideApproval, type PendingApproval, type Approv
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 const KIND_LABEL: Record<ApprovalKind, string> = { changeorder: "Change order", rabill: "RA bill", po: "Purchase order" };
 const KIND_TONE: Record<ApprovalKind, "info" | "warning" | "neutral"> = { changeorder: "info", rabill: "warning", po: "neutral" };
 
@@ -26,14 +28,14 @@ export function ApprovalsTab({ projectId }: { projectId: string }): JSX.Element 
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listPendingApprovals(client, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listPendingApprovals(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
   const decide = useCallback(async (r: PendingApproval, decision: "approved" | "rejected") => {
     setBusy(`${r.kind}-${r.id}`); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setBusy(null); return; }
-    const res = await decideApproval(client, r.kind, r.id, decision); if (!res.ok) setError(res.error); await reload(); setBusy(null);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(null); return; }
+    const res = await decideApproval(client as TypedSupabaseClient, r.kind, r.id, decision); if (!res.ok) setError(res.error); await reload(); setBusy(null);
   }, [reload]);
 
   return (

@@ -13,7 +13,8 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import type { IconName } from "@/components/ui/icons";
 import { useT } from "@/i18n/I18nProvider";
 import { getClient } from "@/lib/supabase/supabase";
-import { getTypedClient } from "@/lib/supabase/db";
+import { getTypedClient, type TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { isOnboardingDone } from "@/app/queries/onboardingQueries";
 import { listProjectsForOrg, memberProjectScope, type ProjectSummary } from "@/app/queries/queries";
 
@@ -58,13 +59,13 @@ export function DashboardView(): JSX.Element {
     (async () => {
       const client = await getTypedClient();
       if (cancelled) return;
-      if (!client) {
+      if (!client && !isCloudflareBackendEnabled()) {
         setMemberBackendError(true);
         setMemberLoading(false);
         return;
       }
       try {
-        const res = await listProjectsForOrg(client, activeOrg.orgId, memberProjectScope(session));
+        const res = await listProjectsForOrg(client as TypedSupabaseClient, activeOrg.orgId, memberProjectScope(session));
         if (cancelled) return;
         if (res.ok) {
           setMemberProjects(res.data);

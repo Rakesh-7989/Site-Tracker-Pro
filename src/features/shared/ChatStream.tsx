@@ -19,6 +19,8 @@ import {
 } from "@/app/queries/chatQueries";
 import type { MentionCandidate } from "@/app/queries/chatQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { cn } from "@/lib/utils/cn";
 
 const fmtTs = (iso: string): string => {
@@ -77,8 +79,8 @@ export function ChatStream({ channel, mentionCandidates, highlightMessageId }: C
   const reloadMsgs = useCallback(async () => {
     setLoadingMsgs(true);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoadingMsgs(false); return; }
-    const res = await listChannelMessages(client, channel.id);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoadingMsgs(false); return; }
+    const res = await listChannelMessages(client as TypedSupabaseClient, channel.id);
     if (res.ok) setMsgs(res.data); else setError(res.error);
     setLoadingMsgs(false);
   }, [channel.id]);
@@ -131,15 +133,15 @@ export function ChatStream({ channel, mentionCandidates, highlightMessageId }: C
         return;
       }
       const client = await getClient();
-      if (!client) return;
-      const target = await getChatMessage(client, highlightMessageId);
+      if (!client && !isCloudflareBackendEnabled()) return;
+      const target = await getChatMessage(client as TypedSupabaseClient, highlightMessageId);
       if (!target.ok || !target.data || target.data.channelId !== channel.id) return;
       const parentId = target.data.parentId ?? target.data.id;
       const parent = parentId === target.data.id ? target.data
-        : await getChatMessage(client, parentId).then(r => r.ok ? r.data : null);
+        : await getChatMessage(client as TypedSupabaseClient, parentId).then(r => r.ok ? r.data : null);
       if (!parent) return;
       setThreadParent(parent); setThreadReplies([]); setThreadLoading(true);
-      const replies = await listThreadReplies(client, parent.id);
+      const replies = await listThreadReplies(client as TypedSupabaseClient, parent.id);
       if (replies.ok) setThreadReplies(replies.data);
       setThreadLoading(false);
       setHlId(highlightMessageId);
@@ -152,14 +154,14 @@ export function ChatStream({ channel, mentionCandidates, highlightMessageId }: C
     if (!body || !session || !canPost) return;
     setBusy(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setBusy(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(false); return; }
     let mentionIds = extractMentionIds(body, mentionCandidates);
     // "@all" (managers only) → notify every eligible member of the channel.
     if (/@all\b/i.test(body)) {
-      const all = await mentionAllIds(client, channel.id);
+      const all = await mentionAllIds(client as TypedSupabaseClient, channel.id);
       if (all.ok) mentionIds = [...new Set([...mentionIds, ...all.data])];
     }
-    const res = await postChannelMessage(client, {
+    const res = await postChannelMessage(client as TypedSupabaseClient, {
       orgId, channelId: channel.id, parentId: null,
       senderId: session.user.id, senderName: session.user.name,
       body, mentionIds,
@@ -183,17 +185,17 @@ export function ChatStream({ channel, mentionCandidates, highlightMessageId }: C
       return { ...x, reactions: Object.fromEntries(cur) };
     }));
     const client = await getClient();
-    if (!client) return;
-    const res = await toggleReaction(client, m.id, session.user.id, emoji, mineNow);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await toggleReaction(client as TypedSupabaseClient, m.id, session.user.id, emoji, mineNow);
     if (!res.ok) void reloadMsgs(); // rollback via refetch on failure
   };
 
   const removeMsg = async (m: ChatMessage) => {
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
     const prev = msgs;
     setMsgs(list => list.filter(x => x.id !== m.id));
-    const res = await deleteChatMessage(client, m.id);
+    const res = await deleteChatMessage(client as TypedSupabaseClient, m.id);
     if (!res.ok) { setMsgs(prev); setError(res.error); }
   };
 
@@ -201,8 +203,8 @@ export function ChatStream({ channel, mentionCandidates, highlightMessageId }: C
   const openThread = async (m: ChatMessage) => {
     setThreadParent(m); setThreadReplies([]); setThreadLoading(true);
     const client = await getClient();
-    if (!client) { setThreadLoading(false); setError("Backend not configured."); return; }
-    const res = await listThreadReplies(client, m.id);
+    if (!client && !isCloudflareBackendEnabled()) { setThreadLoading(false); setError("Backend not configured."); return; }
+    const res = await listThreadReplies(client as TypedSupabaseClient, m.id);
     if (res.ok) setThreadReplies(res.data); else setError(res.error);
     setThreadLoading(false);
   };
@@ -211,16 +213,16 @@ export function ChatStream({ channel, mentionCandidates, highlightMessageId }: C
     const body = threadText.trim();
     if (!body || !session || !threadParent) return;
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
     const mentionIds = extractMentionIds(body, mentionCandidates);
-    const res = await postChannelMessage(client, {
+    const res = await postChannelMessage(client as TypedSupabaseClient, {
       orgId, channelId: threadParent.channelId, parentId: threadParent.id,
       senderId: session.user.id, senderName: session.user.name,
       body, mentionIds,
     });
     if (!res.ok) { setError(res.error); return; }
     setThreadText("");
-    const refreshed = await listThreadReplies(client, threadParent.id);
+    const refreshed = await listThreadReplies(client as TypedSupabaseClient, threadParent.id);
     if (refreshed.ok) setThreadReplies(refreshed.data);
     await reloadMsgs();
     setMsgs(prev => prev.map(x => x.id === threadParent.id

@@ -1,5 +1,6 @@
 ﻿// SiteTrack Pro — Role Permissions manager (superadmin, migration 69).
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 //
 // Lets the founder (superadmin) grant/revoke capabilities to any identity
 // role, scoped Global or to one org. Writes role_capability_overrides rows
@@ -57,7 +58,7 @@ function RoleManagerInner({ session }: { session: AuthSession }): JSX.Element {
     let cancelled = false;
     void (async () => {
       const client = await getClient();
-      if (!client) { setError("Backend not configured."); setLoading(false); return; }
+      if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
       const res = await listOrgsForOverrides(client);
       if (cancelled) return;
       if (res.ok) setOrgs(res.data); else setError(res.error);
@@ -70,7 +71,7 @@ function RoleManagerInner({ session }: { session: AuthSession }): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     const res = await listCapabilityOverrides(client, orgId);
     if (res.ok) setOverrides(res.data);
     else setError(res.error);
@@ -90,7 +91,7 @@ function RoleManagerInner({ session }: { session: AuthSession }): JSX.Element {
   const apply = useCallback(async (cap: Capability, next: CellState) => {
     setSavingCap(cap); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setSavingCap(null); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setSavingCap(null); return; }
     const res = next === "inherit"
       ? await clearCapabilityOverride(client, { orgId, role, capability: cap })
       : await setCapabilityOverride(client, { orgId, role, capability: cap, mode: next, createdBy: session.user.id });

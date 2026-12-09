@@ -6,6 +6,8 @@ import { useParams, Link } from "react-router-dom";
 import { Icon, Spinner, StatusBadge, ProgressBar } from "@/components/ui/atoms";
 import type { ShareProjectData, ShareMilestone, ShareUpdate, ShareDrawing } from "@/app/queries/shareQueries";
 import { getSupabaseClient } from "../../lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 function fmtDate(d: string | null | undefined): string {
   if (!d) return "—";
@@ -32,9 +34,9 @@ export function ClientShareView(): JSX.Element {
       setState({ kind: "loading" });
       try {
         const client = await getSupabaseClient();
-        if (!client) { setState({ kind: "error", message: "Backend not configured." }); return; }
+        if (!client && !isCloudflareBackendEnabled()) { setState({ kind: "error", message: "Backend not configured." }); return; }
         const { getShareData } = await import("@/app/queries/shareQueries");
-        const res = await getShareData(client, id);
+        const res = await getShareData(client as TypedSupabaseClient, id);
         if (cancelled) return;
         if (!res.ok) { setState({ kind: "error", message: res.error }); return; }
         setState({ kind: "ready", ...res });

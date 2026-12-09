@@ -10,6 +10,8 @@ import { listSubmittals, createSubmittal, setSubmittalStatus, deleteSubmittal, t
 import { listPermits, createPermit, setPermitStatus, deletePermit, type Permit, type PermitKind, type PermitStatus } from "@/app/queries/siteOpsQueries";
 import { buildHandoverManifest, serializeManifest } from "@/lib/handoverPacket";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 import { SignaturePad } from "@/components/ui/SignaturePad";
 import {
@@ -117,8 +119,8 @@ function PunchList({ projectId }: { projectId: string }): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listPunch(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listPunch(client as TypedSupabaseClient, projectId);
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [projectId]);
@@ -199,8 +201,8 @@ function SubmittalsList({ projectId }: { projectId: string }): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listSubmittals(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listSubmittals(client as TypedSupabaseClient, projectId);
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [projectId]);
@@ -275,8 +277,8 @@ function PermitsList({ projectId }: { projectId: string }): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listPermits(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listPermits(client as TypedSupabaseClient, projectId);
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [projectId]);
@@ -346,13 +348,13 @@ function GenerateSection({ projectId, orgId }: { projectId: string; orgId: strin
     setLoading(true); setError(null); setManifest("");
     try {
       const client = await getClient();
-      if (!client) { setError("Backend not configured."); return; }
-      const [{ data: submittals }, { data: permits }] = await Promise.all([
+      if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
+      const [{ data: submittals }, { data: permits }] = client ? await Promise.all([
         client.from("submittals").select("id, no, type, title, description").eq("project_id", projectId),
         client.from("permits").select("id, kind, issuing_authority, ref_no, status").eq("project_id", projectId),
-      ]);
-      const { data: proj } = await client.from("projects").select("id,name,location,start_date,expected_end_date").eq("id", projectId).single();
-      const { data: org } = await client.from("orgs").select("id,name").eq("id", orgId).single();
+      ]) : [{ data: [] }, { data: [] }];
+      const { data: proj } = client ? await client.from("projects").select("id,name,location,start_date,expected_end_date").eq("id", projectId).single() : { data: null };
+      const { data: org } = client ? await client.from("orgs").select("id,name").eq("id", orgId).single() : { data: null };
       const result = await buildHandoverManifest({
         project: { id: proj?.id, name: proj?.name, address: proj?.location, started_at: proj?.start_date, completed_at: proj?.expected_end_date },
         org: { id: org?.id, name: org?.name },
@@ -391,8 +393,8 @@ function SignHandoverSection({ projectId, orgId }: { projectId: string; orgId: s
 
   const loadSigned = useCallback(async () => {
     const client = await getClient();
-    if (!client) return;
-    const res = await listHandoverSignatures(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await listHandoverSignatures(client as TypedSupabaseClient, projectId);
     if (res.ok) setSigned(res.data);
   }, [projectId]);
 
@@ -406,8 +408,8 @@ function SignHandoverSection({ projectId, orgId }: { projectId: string; orgId: s
     setLoading(true); setError(null);
     try {
       const client = await getClient();
-      if (!client) { setError("Backend not configured."); return; }
-      const res = await addHandoverSignature(client, {
+      if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
+      const res = await addHandoverSignature(client as TypedSupabaseClient, {
         projectId,
         orgId,
         signedBy: session.user.id,

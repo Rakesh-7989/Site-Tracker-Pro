@@ -5,6 +5,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAuth, useCan, useOrgSwitcher } from "@/auth";
 import { useAction } from "@/hooks/useAction";
 import { Card, Button, Badge, Spinner, Alert } from "@/components/ui/atoms";
@@ -31,8 +33,8 @@ export function ReviewRoundsTab({ projectId }: { projectId: string }): JSX.Eleme
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listDeliverables(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listDeliverables(client as TypedSupabaseClient, projectId);
     if (res.ok) setDeliverables(res.data); else setError(res.error);
     setLoading(false);
   }, [projectId]);
@@ -43,8 +45,8 @@ export function ReviewRoundsTab({ projectId }: { projectId: string }): JSX.Eleme
     if (!deliverableId) { setRounds([]); return; }
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listReviewRounds(client, deliverableId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listReviewRounds(client as TypedSupabaseClient, deliverableId);
     if (res.ok) setRounds(res.data); else setError(res.error);
     setLoading(false);
   }, []);

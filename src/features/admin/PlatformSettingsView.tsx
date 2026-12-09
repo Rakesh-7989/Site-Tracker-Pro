@@ -9,6 +9,8 @@ import { listOpsToggles, upsertOpsToggle } from "@/app/queries/platformSettingsQ
 import { UpiSettingsCard } from "@/features/admin/UpiSettingsCard";
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 interface ToggleRow { id: string; key: string; label: string; desc: string; enabled: boolean; }
 
 
@@ -29,8 +31,8 @@ export function PlatformSettingsView(): JSX.Element {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listOpsToggles(client);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listOpsToggles(client as TypedSupabaseClient);
     const map: Record<string, boolean> = {};
     if (res.ok) { res.data.forEach((r) => { map[r.key] = r.value === "true"; }); setToggles(map); }
     else setError(res.error);
@@ -60,8 +62,8 @@ export function PlatformSettingsView(): JSX.Element {
     setSaving(key); setSaveError(null);
     const next = !toggles[key];
     const client = await getClient();
-    if (client) {
-      const res = await upsertOpsToggle(client, key, String(next));
+    if (client || isCloudflareBackendEnabled()) {
+      const res = await upsertOpsToggle(client as TypedSupabaseClient, key, String(next));
       if (res.ok) setToggles(p => ({ ...p, [key]: next }));
       else setSaveError(res.error);
     }

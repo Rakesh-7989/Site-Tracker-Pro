@@ -9,6 +9,8 @@ import { Card, Button, Spinner, Alert, Icon } from "@/components/ui/atoms";
 import { Input, Select } from "@/components/ui/forms";
 import { listWorklogs, createWorklog, deleteWorklog, type Worklog } from "@/app/queries/siteOpsQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 
 export function WorklogsView(): JSX.Element {
@@ -48,8 +50,8 @@ export function WorklogsView(): JSX.Element {
     if (!selProject) { setRows([]); setLoading(false); return; }
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listWorklogs(client, selProject);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listWorklogs(client as TypedSupabaseClient, selProject);
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [selProject]);

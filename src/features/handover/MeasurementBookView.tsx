@@ -7,6 +7,8 @@ import { Input, Select } from "@/components/ui/forms";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { listMeasurementBook, createMbEntry, setMbStatus, type MbEntry, type MbStatus } from "@/app/queries/siteOpsQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 
 const STATUS_OPTS = [{ value: "recorded", label: "Recorded" }, { value: "verified", label: "Verified" }, { value: "billed", label: "Billed" }, { value: "disputed", label: "Disputed" }, { value: "cancelled", label: "Cancelled" }];
@@ -55,8 +57,8 @@ export function MeasurementBookView(): JSX.Element {
     if (!selProject) { setRows([]); setLoading(false); return; }
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listMeasurementBook(client, selProject);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listMeasurementBook(client as TypedSupabaseClient, selProject);
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [selProject]);

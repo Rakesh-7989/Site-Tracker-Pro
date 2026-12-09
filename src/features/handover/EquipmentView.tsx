@@ -7,6 +7,8 @@ import { Input, Select } from "@/components/ui/forms";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { listEquipment, createEquipment, deleteEquipment, type Equipment, type EquipmentOwnership } from "@/app/queries/siteOpsQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 
 const OWN_OPTS = [{ value: "owned", label: "Owned" }, { value: "rental", label: "Rental" }, { value: "hire", label: "Hire" }];
@@ -50,8 +52,8 @@ export function EquipmentView(): JSX.Element {
     if (!selProject) { setRows([]); setLoading(false); return; }
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listEquipment(client, selProject);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listEquipment(client as TypedSupabaseClient, selProject);
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [selProject]);

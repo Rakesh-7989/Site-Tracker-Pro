@@ -12,7 +12,8 @@ import { Card, StatCard, Icon, Badge, Button, StatusBadge, ProgressBar, Alert } 
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useT } from "@/i18n/I18nProvider";
 import { listProjectsForOrg, memberProjectScope, type ProjectSummary } from "@/app/queries/queries";
-import { getTypedClient } from "@/lib/supabase/db";
+import { getTypedClient, type TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export function PromoterDashboard(): JSX.Element {
   const { session } = useAuth();
@@ -38,12 +39,12 @@ export function PromoterDashboard(): JSX.Element {
       }
       const client = await getTypedClient();
       if (cancelled) return;
-      if (!client) {
+      if (!client && !isCloudflareBackendEnabled()) {
         setBackendError(true);
         setLoading(false);
         return;
       }
-      const res = await listProjectsForOrg(client, orgId, memberProjectScope(session));
+      const res = await listProjectsForOrg(client as TypedSupabaseClient, orgId, memberProjectScope(session));
       if (cancelled) return;
       if (res.ok) setProjects(res.data);
       else setError(res.error);

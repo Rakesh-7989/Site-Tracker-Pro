@@ -18,6 +18,7 @@ import { PLAN_TIERS, formatINR, gstInclusive, type BillingPeriod } from "@/featu
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 const fmtDate = (iso: string | null): string => { if (!iso) return "—"; const d = new Date(iso); return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
 const fmtMoney = (n: number, cur: string): string => `${cur === "INR" ? "₹" : ""}${(n / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -127,11 +128,11 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
       setLoading(false);
       return;
     }
-    const client = await getClient(); if (!client) { setError(t("billing.backendError")); setLoading(false); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("billing.backendError")); setLoading(false); return; }
     const [o, b, q] = await Promise.all([
-      getOrgOverview(client, orgId),
-      getOrgBillingFull(client, orgId),
-      fetchOrgQuota(client, orgId),
+      getOrgOverview(client as TypedSupabaseClient, orgId),
+      getOrgBillingFull(client as TypedSupabaseClient, orgId),
+      fetchOrgQuota(client as TypedSupabaseClient, orgId),
     ]);
     if (o.ok) setOverview(o.data); else setError(o.error);
     if (b.ok) setBilling(b.data); else if (!o.ok) setError(b.error);
@@ -157,8 +158,8 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
   const performAction = async (kind: string) => {
     setActionResult(null); setActionBusy(true);
     const client = await getClient();
+    if (!client && !isCloudflareBackendEnabled()) { setActionBusy(false); return setActionResult({ ok: false, message: t("billing.backendError") }); }
     if (!client) { setActionBusy(false); return setActionResult({ ok: false, message: t("billing.backendError") }); }
-     
     const reason = kind === "cancel" ? "Cancelled by org admin" : "Reactivated by org admin";
     const res = await client.rpc("admin_set_subscription_status", { p_org: orgId, p_status: kind, p_reason: reason });
     const ok = !res.error;
@@ -315,8 +316,8 @@ function RequestUpgradeCard({ orgId, currentPlan }: { orgId: string; currentPlan
     if (!desired) return setErr(t("billing.errPickPlan"));
     setBusy(true);
     const client = await getClient();
-    if (!client) { setBusy(false); return setErr(t("billing.backendError")); }
-    const res = await requestPlanUpgrade(client, orgId, desired, note);
+    if (!client && !isCloudflareBackendEnabled()) { setBusy(false); return setErr(t("billing.backendError")); }
+    const res = await requestPlanUpgrade(client as TypedSupabaseClient, orgId, desired, note);
     setBusy(false);
     if (res.ok) { setDone(true); setOpen(false); } else setErr(res.error);
   };
@@ -373,8 +374,8 @@ function PayUpgradeCard({ orgId, currentPlan }: { orgId: string; currentPlan: st
     if (!desired || !tier) return setErr(t("billing.errPickPlan"));
     setBusy(true);
     const client = await getClient();
-    if (!client) { setBusy(false); return setErr(t("billing.backendError")); }
-    const res = await mintPlanPaymentLink(client, { orgId, plan: desired, period });
+    if (!client && !isCloudflareBackendEnabled()) { setBusy(false); return setErr(t("billing.backendError")); }
+    const res = await mintPlanPaymentLink(client as TypedSupabaseClient, { orgId, plan: desired, period });
     setBusy(false);
     if (!res.ok) return setErr(res.error);
     window.open(res.data.linkUrl, "_blank", "noopener,noreferrer");

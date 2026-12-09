@@ -12,7 +12,8 @@ import { useAuth, ROLE_LABEL } from "@/auth";
 import { Card, Spinner, Alert, Icon, Badge, StatusBadge, ProgressBar, StatCard } from "@/components/ui/atoms";
 import { useT } from "@/i18n/I18nProvider";
 import { listClientProjects, type ProjectBrief } from "@/app/queries/clientPortalQueries";
-import { getTypedClient } from "@/lib/supabase/db";
+import { getTypedClient, type TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export function ClientDashboard(): JSX.Element {
   const { session } = useAuth();
@@ -31,12 +32,12 @@ export function ClientDashboard(): JSX.Element {
       setBackendError(false);
       const client = await getTypedClient();
       if (cancelled) return;
-      if (!client) {
+      if (!client && !isCloudflareBackendEnabled()) {
         setBackendError(true);
         setLoading(false);
         return;
       }
-      const pRes = await listClientProjects(client, email);
+      const pRes = await listClientProjects(client as TypedSupabaseClient, email);
       if (cancelled) return;
       if (pRes.ok) setProjects(pRes.data);
       else setError(pRes.error);

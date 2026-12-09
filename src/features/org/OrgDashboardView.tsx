@@ -14,6 +14,8 @@ import { getOrgOverview, deleteOrganization, PLAN_LABEL, type OrgOverview } from
  
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { QuotaMeter } from "@/features/org/QuotaMeter";
 const LINKS: Array<{ to: string; label: string; icon: IconName; desc: string }> = [
   { to: "/org/members", label: "People", icon: "users", desc: "Members, roles & invites" },
@@ -43,8 +45,8 @@ function OrgDashboardInner({ orgId, orgName }: { orgId: string; orgName: string 
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await getOrgOverview(client, orgId); if (res.ok) setData(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await getOrgOverview(client as TypedSupabaseClient, orgId); if (res.ok) setData(res.data); else setError(res.error); setLoading(false);
   }, [orgId]);
   useEffect(() => { void reload(); }, [reload]);
 
@@ -52,8 +54,8 @@ function OrgDashboardInner({ orgId, orgName }: { orgId: string; orgName: string 
   const doDelete = async () => {
     if (confirmName.trim() !== orgDisplayName) return;
     setDeleting(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setDeleting(false); return; }
-    const res = await deleteOrganization(client, orgId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setDeleting(false); return; }
+    const res = await deleteOrganization(client as TypedSupabaseClient, orgId);
     if (res.ok) { window.location.href = "/dashboard"; } // org gone → fresh session
     else { setError(res.error); setDeleting(false); }
   };

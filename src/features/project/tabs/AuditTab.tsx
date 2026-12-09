@@ -16,6 +16,8 @@ import {
   type InspectionResult, type ChecklistKind,
   type ChecklistFormLabels, type ChecklistFormValues } from "@/app/queries/consultancyAuditQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 const STATUS_TONE: Record<ChecklistStatus, "neutral" | "info" | "success" | "warning" | "danger"> = {
   draft: "neutral", in_progress: "info", passed: "success", failed: "danger", cancelled: "neutral" };
@@ -34,8 +36,8 @@ function ResultsPanel({ checklistId, canManage }: { checklistId: string; canMana
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError(t("audit.backendError")); setLoading(false); return; }
-    const res = await listResults(client, checklistId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("audit.backendError")); setLoading(false); return; }
+    const res = await listResults(client as TypedSupabaseClient, checklistId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [checklistId, t]);
   useEffect(() => { void reload(); }, [reload]);
 
@@ -135,8 +137,8 @@ export function AuditTab({ projectId }: { projectId: string }) {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError(t("audit.backendError")); setLoading(false); return; }
-    const res = await listChecklists(client, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("audit.backendError")); setLoading(false); return; }
+    const res = await listChecklists(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId, t]);
   useEffect(() => { void reload(); }, [reload]);
 
