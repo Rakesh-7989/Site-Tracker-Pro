@@ -7,6 +7,7 @@ const er = (e: unknown): Result<never> => ({ ok: false, error: e instanceof Erro
 const dbe = (e: { message?: string }): Result<never> => ({ ok: false, error: String(e.message ?? e) });
 
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type DocumentSourceType = 'is_code' | 'astm_standard' | 'research_paper' | 'material_datasheet' | 'method_statement' | 'case_study' | 'technical_note' | 'regulation' | 'other';
 export type DocumentCategory = 'concrete' | 'steel' | 'geotech' | 'structural' | 'materials' | 'sustainability' | 'bim' | 'safety' | 'cost' | 'other';
@@ -112,6 +113,20 @@ export async function listDocuments(client: TypedSupabaseClient, orgId: string, 
   offset?: number;
 }): Promise<Result<ResearchDocument[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listResearchDocuments(orgId);
+      if (!res.ok) return er(res.error ?? "Failed to load research documents");
+      let docs = ((res.data?.documents ?? []) as Record<string, unknown>[]).map(mapDocument);
+      if (filters?.projectId) docs = docs.filter(d => d.projectId === filters.projectId);
+      if (filters?.category) docs = docs.filter(d => d.category === filters.category);
+      if (filters?.sourceType) docs = docs.filter(d => d.sourceType === filters.sourceType);
+      if (filters?.status) docs = docs.filter(d => d.status === filters.status);
+      if (filters?.search) {
+        const q = filters.search.toLowerCase();
+        docs = docs.filter(d => d.title.toLowerCase().includes(q) || (d.abstract ?? "").toLowerCase().includes(q));
+      }
+      return ok(docs);
+    }
     if (!client) return { ok: true, data: [] };
     let query = client.from('research_documents')
       .select('*')
@@ -221,6 +236,11 @@ export async function updateDocument(client: TypedSupabaseClient, orgId: string,
 
 export async function deleteDocument(client: TypedSupabaseClient, orgId: string, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.deleteResearchDocument(orgId, id);
+      if (!res.ok) return er(res.error ?? "Failed to delete research document");
+      return ok({ ok: true });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from('research_documents').delete().eq('id', id).eq('org_id', orgId);
     if (error) return dbe(error);
@@ -232,6 +252,11 @@ export async function deleteDocument(client: TypedSupabaseClient, orgId: string,
 
 export async function listCollections(client: TypedSupabaseClient, orgId: string): Promise<Result<ResearchCollection[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listResearchCollections(orgId);
+      if (!res.ok) return er(res.error ?? "Failed to load research collections");
+      return ok(((res.data?.collections ?? []) as Record<string, unknown>[]).map(mapCollection));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from('research_collections')
       .select('*')
@@ -257,6 +282,13 @@ export async function getCollection(client: TypedSupabaseClient, orgId: string, 
 
 export async function createCollection(client: TypedSupabaseClient, input: { orgId: string; name: string; description?: string | null; isPublic?: boolean }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createResearchCollection(input.orgId, {
+        name: input.name, description: input.description ?? null, isPublic: input.isPublic ?? false,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to create collection");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.from('research_collections').insert({
       org_id: input.orgId,
@@ -286,6 +318,11 @@ export async function updateCollection(client: TypedSupabaseClient, orgId: strin
 
 export async function deleteCollection(client: TypedSupabaseClient, orgId: string, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.deleteResearchCollection(orgId, id);
+      if (!res.ok) return er(res.error ?? "Failed to delete collection");
+      return ok({ ok: true });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from('research_collections').delete().eq('id', id).eq('org_id', orgId);
     if (error) return dbe(error);

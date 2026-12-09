@@ -973,5 +973,44 @@ export const cloudflareApi = {
     cfRequest<{ receipts: unknown[] }>(`/po/${poId}/receipts`),
   addPoReceiptByPo: (poId: string, input: { receivedDate?: string; qty: number; unitPrice: number; notes?: string | null }) =>
     cfRequest<{ id: string }>(`/po/${poId}/receipts`, { method: "POST", body: input }),
+
+  // Phase F Parity APIs
+  listFeePhases: (projectId: string, orgId?: string) =>
+    cfRequest<{ phases: unknown[] }>(`/projects/${projectId}/fee-phases`, { orgId }),
+  createFeePhase: (projectId: string, input: { title: string; scope?: string | null; feeAmount?: number; status?: string; dueDate?: string | null; sortOrder?: number }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/fee-phases`, { method: "POST", orgId, body: input }),
+  updateFeePhase: (projectId: string, phaseId: string, patch: Record<string, unknown>, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/fee-phases/${phaseId}`, { method: "PATCH", orgId, body: patch }),
+  deleteFeePhase: (projectId: string, phaseId: string, orgId?: string) =>
+    cfRequest<{ deleted: boolean }>(`/projects/${projectId}/fee-phases/${phaseId}`, { method: "DELETE", orgId }),
+
+  getProjectIntelligence: (projectId: string, orgId?: string) =>
+    cfRequest<{ costForecasts: unknown[]; labourMetrics: unknown[] }>(`/projects/${projectId}/intelligence`, { orgId }),
+
+  listMoodBoards: (projectId: string, orgId?: string) =>
+    cfRequest<{ moodBoards: unknown[] }>(`/projects/${projectId}/mood-boards`, { orgId }),
+  upsertMoodBoard: (projectId: string, input: { id?: string | null; title: string; theme?: string | null; mediaUrl?: string | null; notes?: string | null }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/mood-boards`, { method: "POST", orgId, body: input }),
+  deleteMoodBoard: (projectId: string, boardId: string, orgId?: string) =>
+    cfRequest<{ deleted: boolean }>(`/projects/${projectId}/mood-boards/${boardId}`, { method: "DELETE", orgId }),
+
+  listResearchDocuments: (orgId: string) =>
+    cfRequest<{ documents: unknown[] }>(`/orgs/${orgId}/research-documents`, { orgId }),
+  createResearchDocument: (orgId: string, input: Record<string, unknown>) =>
+    cfRequest<{ id: string }>(`/orgs/${orgId}/research-documents`, { method: "POST", orgId, body: input }),
+  deleteResearchDocument: (orgId: string, docId: string) =>
+    cfRequest<{ deleted: boolean }>(`/orgs/${orgId}/research-documents/${docId}`, { method: "DELETE", orgId }),
+
+  listResearchCollections: (orgId: string) =>
+    cfRequest<{ collections: unknown[] }>(`/orgs/${orgId}/research-collections`, { orgId }),
+  createResearchCollection: (orgId: string, input: { name: string; description?: string | null; isPublic?: boolean }) =>
+    cfRequest<{ id: string }>(`/orgs/${orgId}/research-collections`, { method: "POST", orgId, body: input }),
+  deleteResearchCollection: (orgId: string, colId: string) =>
+    cfRequest<{ deleted: boolean }>(`/orgs/${orgId}/research-collections/${colId}`, { method: "DELETE", orgId }),
+
+  getPaymentSettings: () =>
+    cfRequest<{ settings: { upiId: string; payeeName: string } }>("/platform/payment-settings"),
+  setPaymentSetting: (key: "upi_id" | "payee_name", value: string) =>
+    cfRequest<{ ok: boolean }>("/platform/payment-settings", { method: "POST", body: { key, value } }),
 };
 

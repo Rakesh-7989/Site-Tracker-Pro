@@ -3,6 +3,8 @@
 // write = phase:manage (pm / project_admin / design_head /
 // consultant_head / orgadmin / superadmin). UI gating via phase:manage.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
 const er = (e: unknown): Result<never> => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
@@ -28,6 +30,21 @@ export interface FeePhase {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listFeePhases(client: any, projectId: string): Promise<Result<FeePhase[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listFeePhases(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load fee phases");
+      return ok(((res.data?.phases ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        title: String(r.title ?? ""),
+        scope: r.scope == null ? null : String(r.scope),
+        feeAmount: Number(r.fee_amount ?? 0),
+        status: asPhaseStatus(r.status),
+        dueDate: r.due_date == null ? null : String(r.due_date),
+        completedDate: r.completed_date == null ? null : String(r.completed_date),
+        sortOrder: Number(r.sort_order ?? 0),
+        createdAt: String(r.created_at ?? ""),
+      })));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("fee_phases")
@@ -56,6 +73,14 @@ export async function createFeePhase(client: any, input: {
   feeAmount?: number; status?: PhaseStatus; dueDate?: string | null; sortOrder?: number;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createFeePhase(input.projectId, {
+        title: input.title, scope: input.scope ?? null, feeAmount: input.feeAmount ?? 0,
+        status: input.status ?? "draft", dueDate: input.dueDate || null, sortOrder: input.sortOrder ?? 0,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to create fee phase");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client
       .from("fee_phases")

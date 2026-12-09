@@ -6,6 +6,7 @@
 
 import { workflowNextMap } from "../engines/workflowEngine";
 import { INSTALL_WORKFLOW, ROOM_FINISH_WORKFLOW } from "../engines/workflowDefinitions";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -41,6 +42,11 @@ function mapMoodBoard(r: Record<string, unknown>): MoodBoard {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listMoodBoards(client: any, projectId: string): Promise<Result<MoodBoard[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listMoodBoards(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load mood boards");
+      return ok(((res.data?.moodBoards ?? []) as Array<Record<string, unknown>>).map(mapMoodBoard));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("mood_boards")
@@ -62,6 +68,13 @@ export async function upsertMoodBoard(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.upsertMoodBoard(input.projectId, {
+        id: input.id ?? null, title: input.title, theme: input.theme ?? null, mediaUrl: input.mediaUrl ?? null, notes: input.notes ?? null,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to save mood board");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,

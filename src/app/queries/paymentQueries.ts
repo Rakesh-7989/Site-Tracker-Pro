@@ -1,5 +1,7 @@
 // SiteTrack Pro — platform payment settings + UPI-QR payment claims (mig 105).
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type PayResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
 export interface PaymentSettings { upiId: string | null; payeeName: string | null; }
@@ -18,6 +20,12 @@ export interface SignupForPay {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getPaymentSettings(client: any): Promise<PayResult<PaymentSettings>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.getPaymentSettings();
+      if (!res.ok) return { ok: false, error: res.error ?? "Failed to load payment settings" };
+      const s = res.data?.settings;
+      return { ok: true, data: { upiId: s?.upiId || null, payeeName: s?.payeeName || null } };
+    }
     if (!client) return { ok: true, data: { upiId: null, payeeName: null } };
     const { data, error } = await client.rpc("get_payment_settings");
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -30,6 +38,11 @@ export async function getPaymentSettings(client: any): Promise<PayResult<Payment
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setPlatformSetting(client: any, key: "upi_id" | "payee_name", value: string): Promise<PayResult<true>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.setPaymentSetting(key, value);
+      if (!res.ok) return { ok: false, error: res.error ?? "Failed to update payment setting" };
+      return { ok: true, data: true };
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("set_platform_setting", { p_key: key, p_value: value });
     if (error) return { ok: false, error: String(error.message ?? error) };

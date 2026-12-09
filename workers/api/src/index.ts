@@ -40,6 +40,7 @@ import { Phase7OperationsRepository, type AttendanceKind, type AttendanceStatus,
 import { PhaseBParityRepository } from "./repositories/phaseBParityRepository";
 import { PhaseCParityRepository } from "./repositories/phaseCParityRepository";
 import { PhaseDParityRepository } from "./repositories/phaseDParityRepository";
+import { PhaseFParityRepository } from "./repositories/phaseFParityRepository";
 import {
   Phase8SiteControlsRepository,
   type ChangeOrderStatus,
@@ -3063,6 +3064,153 @@ export default {
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // ── PHASE F PARITY ROUTES (FEE PHASES, INTELLIGENCE, RESEARCH, MOOD BOARDS, PAYMENT SETTINGS) ─
+
+    const phaseFProjMatch = url.pathname.match(
+      /^\/api\/projects\/([^/]+)\/(fee-phases|intelligence|mood-boards)(?:\/([^/]+))?$/
+    );
+    if (phaseFProjMatch) {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const { ctx } = tenant;
+      const [, projectId, subresource, itemId] = phaseFProjMatch;
+      const phaseF = new PhaseFParityRepository(env.DB);
+      try {
+        if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS") {
+          assertWriteRole(ctx);
+        }
+
+        if (subresource === "fee-phases") {
+          if (!itemId && request.method === "GET") return json({ ok: true, phases: await phaseF.listFeePhases(ctx, projectId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as { title?: string; scope?: string | null; feeAmount?: number; status?: string; dueDate?: string | null; sortOrder?: number };
+            if (!body.title) return json({ ok: false, error: "title is required" }, 400);
+            const id = `ph_${crypto.randomUUID()}`;
+            await phaseF.createFeePhase(ctx, projectId, {
+              id, title: body.title, scope: body.scope, feeAmount: body.feeAmount, status: body.status, dueDate: body.dueDate, sortOrder: body.sortOrder,
+            });
+            return json({ ok: true, id }, 201);
+          }
+          if (itemId && request.method === "PATCH") {
+            const body = (await request.json()) as { title?: string; scope?: string | null; feeAmount?: number; status?: string; dueDate?: string | null; completedDate?: string | null; sortOrder?: number };
+            const ok = await phaseF.updateFeePhase(ctx, projectId, itemId, body);
+            if (!ok) return json({ ok: false, error: "Fee phase not found" }, 404);
+            return json({ ok: true, id: itemId });
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseF.deleteFeePhase(ctx, projectId, itemId);
+            if (!ok) return json({ ok: false, error: "Fee phase not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+
+        if (subresource === "intelligence" && request.method === "GET") {
+          const [costForecasts, labourMetrics] = await Promise.all([
+            phaseF.listCostForecasts(ctx, projectId),
+            phaseF.listLabourMetrics(ctx, projectId),
+          ]);
+          return json({ ok: true, costForecasts, labourMetrics });
+        }
+
+        if (subresource === "mood-boards") {
+          if (!itemId && request.method === "GET") return json({ ok: true, moodBoards: await phaseF.listMoodBoards(ctx, projectId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as { id?: string | null; title?: string; theme?: string | null; mediaUrl?: string | null; notes?: string | null };
+            if (!body.title) return json({ ok: false, error: "title is required" }, 400);
+            const id = await phaseF.upsertMoodBoard(ctx, projectId, { id: body.id, title: body.title, theme: body.theme, mediaUrl: body.mediaUrl, notes: body.notes });
+            return json({ ok: true, id }, body.id ? 200 : 201);
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseF.deleteMoodBoard(ctx, projectId, itemId);
+            if (!ok) return json({ ok: false, error: "Mood board not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    const phaseFOrgMatch = url.pathname.match(
+      /^\/api\/orgs\/([^/]+)\/(research-documents|research-collections)(?:\/([^/]+))?$/
+    );
+    if (phaseFOrgMatch) {
+      const [, orgId, kind, itemId] = phaseFOrgMatch;
+      const tenant = await requireTenantContext(orgId);
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const { ctx } = tenant;
+      const phaseF = new PhaseFParityRepository(env.DB);
+      try {
+        if (kind === "research-documents") {
+          if (!itemId && request.method === "GET") return json({ ok: true, documents: await phaseF.listDocuments(ctx, orgId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as {
+              projectId?: string | null; title?: string; abstract?: string | null; sourceType?: string;
+              sourceUrl?: string | null; documentType?: string; category?: string; tags?: string[];
+              authors?: string[]; publicationYear?: number | null; publisher?: string | null;
+            };
+            if (!body.title) return json({ ok: false, error: "title is required" }, 400);
+            const id = `rdoc_${crypto.randomUUID()}`;
+            await phaseF.createDocument(ctx, orgId, {
+              id, projectId: body.projectId, title: body.title, abstract: body.abstract,
+              sourceType: body.sourceType || "other", sourceUrl: body.sourceUrl,
+              documentType: body.documentType || "pdf", category: body.category || "other",
+              tags: body.tags, authors: body.authors, publicationYear: body.publicationYear, publisher: body.publisher,
+            });
+            return json({ ok: true, id }, 201);
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseF.deleteDocument(ctx, orgId, itemId);
+            if (!ok) return json({ ok: false, error: "Document not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+        if (kind === "research-collections") {
+          if (!itemId && request.method === "GET") return json({ ok: true, collections: await phaseF.listCollections(ctx, orgId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as { name?: string; description?: string | null; isPublic?: boolean };
+            if (!body.name) return json({ ok: false, error: "name is required" }, 400);
+            const id = `rcol_${crypto.randomUUID()}`;
+            await phaseF.createCollection(ctx, orgId, { id, name: body.name, description: body.description, isPublic: body.isPublic });
+            return json({ ok: true, id }, 201);
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseF.deleteCollection(ctx, orgId, itemId);
+            if (!ok) return json({ ok: false, error: "Collection not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/platform/payment-settings") {
+      const phaseF = new PhaseFParityRepository(env.DB);
+      if (request.method === "GET") {
+        try {
+          return json({ ok: true, settings: await phaseF.getPaymentSettings() });
+        } catch (err) {
+          return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+        }
+      }
+      if (request.method === "POST") {
+        const tenant = await requireTenantContext();
+        if ("errorResponse" in tenant) return tenant.errorResponse;
+        try {
+          const body = (await request.json()) as { key?: "upi_id" | "payee_name"; value?: string };
+          if (!body.key || typeof body.value !== "string") return json({ ok: false, error: "key and value are required" }, 400);
+          await phaseF.setPaymentSetting(tenant.ctx, body.key, body.value);
+          return json({ ok: true });
+        } catch (err) {
+          if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+          return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+        }
       }
     }
 
