@@ -9,6 +9,7 @@ import { listSignupRequests, reviewSignupRequest, markSignupPaid, type SignupReq
 import { listStaff, assignSignupRequest, type StaffMember } from "@/app/queries/staffQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 const FILTERS = [{ value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Rejected" }, { value: "all", label: "All" }];
 const PLAN_LABEL: Record<string, string> = { basic: "Basic", pro: "Pro", business: "Business", custom: "Custom" };
 export const statusTone = (s: SignupStatus): "neutral" | "warning" | "success" | "danger" => (s === "approved" ? "success" : s === "rejected" ? "danger" : "warning");
@@ -113,7 +114,7 @@ function Inner(): JSX.Element {
 
   const markPaid = async (r: SignupRequestRow, status: "unpaid" | "paid" | "waived") => {
     setBusy(r.id); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setBusy(null); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(null); return; }
     const res = await markSignupPaid(client, r.id, status);
     if (res.ok) { setNotice(status === "paid" ? `Payment confirmed for ${r.firmName} — provision within 24h.` : `Payment ${status} for ${r.firmName}.`); await reload(); }
     else setError(res.error);
@@ -122,7 +123,7 @@ function Inner(): JSX.Element {
 
   const assign = async (r: SignupRequestRow, staffId: string) => {
     setBusy(r.id); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setBusy(null); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(null); return; }
     const res = await assignSignupRequest(client, r.id, staffId || null);
     if (res.ok) { setNotice(staffId ? `Assigned ${r.firmName} to a staff member.` : `Unassigned ${r.firmName}.`); await reload(); }
     else setError(res.error);
@@ -131,7 +132,7 @@ function Inner(): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     const res = await settle(listSignupRequests(client, filter === "all" ? undefined : (filter as SignupStatus)));
     if (res.ok && res.data) setRows(res.data); else setError(res.error ?? "Failed to load signup requests.");
     setLoading(false);
@@ -140,7 +141,7 @@ function Inner(): JSX.Element {
 
   const approve = async (r: SignupRequestRow) => {
     setBusy(r.id); setError(null); setNotice(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setBusy(null); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(null); return; }
     const res = await reviewSignupRequest(client, r.id, "approve");
     if (res.ok) {
       const delivery = res.data.existingUser
@@ -157,7 +158,7 @@ function Inner(): JSX.Element {
 
   const doReject = async (r: SignupRequestRow) => {
     setBusy(r.id); setError(null); setNotice(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setBusy(null); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(null); return; }
     const res = await reviewSignupRequest(client, r.id, "reject", rejectNote.trim() || undefined);
     if (res.ok) setNotice(`Rejected ${r.firmName}.`); else setError(res.error);
     setRejecting(null); setRejectNote(""); await reload(); setBusy(null);

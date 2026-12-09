@@ -19,6 +19,7 @@ import { useOrgSwitcher, useCan, RequireCapability } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
 import { cn } from "@/lib/utils/cn";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import {
   listProjectsForOrg, memberProjectScope, type ProjectSummary,
@@ -120,7 +121,7 @@ export function ProjectsListView(): JSX.Element {
       if (!activeOrg) { setState({ kind: "no-org" }); return; }
       setState({ kind: "loading" });
       const client = await getClient();
-      if (!client) { setState({ kind: "error", message: "Backend not configured." }); return; }
+      if (!client && !isCloudflareBackendEnabled()) { setState({ kind: "error", message: "Backend not configured." }); return; }
       const res = await listProjectsForOrg(client as unknown as TypedSupabaseClient, activeOrg.orgId, memberProjectScope(session));
       if (cancelled) return;
       if (res.ok) setState({ kind: "ready", projects: res.data });

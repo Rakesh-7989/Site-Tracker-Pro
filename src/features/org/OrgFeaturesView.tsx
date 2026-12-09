@@ -6,6 +6,8 @@ import { Card, Spinner, Icon } from "@/components/ui/atoms";
 import { getOrgIdFromMember, listFeatureFlags, upsertFeatureFlag, type FeatureFlag } from "@/app/queries/featureFlagQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 const FEATURE_GROUPS: Array<{ id: string; label: string; desc: string; features: Array<{ key: string; label: string; plan: string }> }> = [
   { id: "nav", label: "Sidebar nav", desc: "Top-level views in navigation.", features: [
     { key: "hierarchy", label: "Hierarchy", plan: "basic" },
@@ -41,11 +43,11 @@ export function OrgFeaturesView(): JSX.Element {
   const load = useCallback(async () => {
     setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const idRes = await getOrgIdFromMember(client);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const idRes = await getOrgIdFromMember(client as TypedSupabaseClient);
     if (!idRes.ok) { setError(idRes.error); setLoading(false); return; }
     setOrgId(idRes.data);
-    const fRes = await listFeatureFlags(client, idRes.data);
+    const fRes = await listFeatureFlags(client as TypedSupabaseClient, idRes.data);
     if (fRes.ok) {
       const m = new Map<string, boolean>();
       fRes.data.forEach((r: FeatureFlag) => m.set(r.key, r.enabled));
@@ -61,8 +63,8 @@ export function OrgFeaturesView(): JSX.Element {
     setError(null);
     const next = !current;
     const client = await getClient();
-    if (!client) return;
-    const res = await upsertFeatureFlag(client, orgId, key, next);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await upsertFeatureFlag(client as TypedSupabaseClient, orgId, key, next);
     if (res.ok) {
       setFlags(prev => { const m = new Map(prev); m.set(key, next); return m; });
     } else { setError(res.error); }

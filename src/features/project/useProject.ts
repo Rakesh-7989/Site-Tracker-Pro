@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 
 import { getProject, listProjectMembers, type ProjectDetail, type ProjectMemberRow } from "@/app/queries/queries";
 import { getSupabaseClient } from "../../lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type ProjectLoad =
   | { kind: "loading" }
@@ -23,10 +25,10 @@ export function useProject(projectId: string | undefined): { state: ProjectLoad;
       if (!projectId) { setState({ kind: "error", message: "No project id." }); return; }
       setState({ kind: "loading" });
       const client = await getSupabaseClient();
-      if (!client) { setState({ kind: "error", message: "Backend not configured." }); return; }
+      if (!client && !isCloudflareBackendEnabled()) { setState({ kind: "error", message: "Backend not configured." }); return; }
       const [p, m] = await Promise.all([
-        getProject(client, projectId),
-        listProjectMembers(client, projectId),
+        getProject(client as TypedSupabaseClient, projectId),
+        listProjectMembers(client as TypedSupabaseClient, projectId),
       ]);
       if (cancelled) return;
       if (!p.ok) { setState({ kind: "error", message: p.error }); return; }

@@ -6,6 +6,8 @@ import { useAuth, useCan, useOrgSwitcher } from "@/auth";
 import { Card, Button, Spinner, Alert, Icon, AccessDenied } from "@/components/ui/atoms";
 import { Input, Select } from "@/components/ui/forms";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { getOrgBranding, upsertOrgBranding, BRANDING_PRESETS, type OrgBrandingForm } from "@/app/queries/brandingQueries";
 import { getOrgSubdomain, setOrgSubdomain } from "@/app/queries/subdomainQueries";
 
@@ -35,8 +37,8 @@ function Inner({ orgId }: { orgId: string }): JSX.Element {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await getOrgBranding(client, orgId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await getOrgBranding(client as TypedSupabaseClient, orgId);
     if (res.ok && res.data) {
       setForm({
         logoUrl: res.data.logoUrl ?? "",
@@ -46,7 +48,7 @@ function Inner({ orgId }: { orgId: string }): JSX.Element {
     } else if (!res.ok) {
       setError(res.error);
     }
-    const subRes = await getOrgSubdomain(client, orgId);
+    const subRes = await getOrgSubdomain(client as TypedSupabaseClient, orgId);
     if (subRes.ok) setSubdomain(subRes.data ?? "");
     setLoading(false);
   }, [orgId]);
@@ -56,8 +58,8 @@ function Inner({ orgId }: { orgId: string }): JSX.Element {
   const save = async () => {
     setSaving(true); setError(null); setDone(false);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setSaving(false); return; }
-    const res = await upsertOrgBranding(client, orgId, {
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setSaving(false); return; }
+    const res = await upsertOrgBranding(client as TypedSupabaseClient, orgId, {
       logoUrl: form.logoUrl.trim() || null,
       tagline: form.tagline.trim() || null,
       accent: form.accent,
@@ -70,8 +72,8 @@ function Inner({ orgId }: { orgId: string }): JSX.Element {
   const saveSubdomain = async () => {
     setSubSaving(true); setSubError(null); setSubDone(false);
     const client = await getClient();
-    if (!client) { setSubError("Backend not configured."); setSubSaving(false); return; }
-    const res = await setOrgSubdomain(client, orgId, subdomain);
+    if (!client && !isCloudflareBackendEnabled()) { setSubError("Backend not configured."); setSubSaving(false); return; }
+    const res = await setOrgSubdomain(client as TypedSupabaseClient, orgId, subdomain);
     if (!res.ok) setSubError(res.error);
     else setSubDone(true);
     setSubSaving(false);

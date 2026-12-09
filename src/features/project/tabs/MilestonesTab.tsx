@@ -1,5 +1,6 @@
 ﻿// SiteTrack Pro — project Milestones tab (v3 port, Batch 1, DB-wired).
-import { getTypedClient } from "@/lib/supabase/db";
+import { getTypedClient, type TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 //
 // Lists the project's milestones from the `milestones` table; add + status
@@ -38,8 +39,8 @@ export function MilestonesTab({ projectId }: { projectId: string }): JSX.Element
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getTypedClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listMilestones(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listMilestones(client as TypedSupabaseClient, projectId);
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [projectId]);

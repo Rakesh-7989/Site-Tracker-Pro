@@ -9,6 +9,8 @@ import { listCostForecast, computeCostForecast, type CostForecastRow } from "@/a
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 const CAT = [{ value: "material", label: "Material" }, { value: "labour", label: "Labour" }, { value: "equipment", label: "Equipment" }, { value: "admin", label: "Admin" }, { value: "permit", label: "Permit" }, { value: "other", label: "Other" }];
 const STT = [{ value: "recorded", label: "Recorded" }, { value: "reimbursed", label: "Reimbursed" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Rejected" }, { value: "disputed", label: "Disputed" }];
@@ -28,8 +30,8 @@ export function BudgetTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listExpenses(client, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listExpenses(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
   const { busy, run } = useAction(reload, setError);
@@ -46,15 +48,15 @@ export function BudgetTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reloadFc = useCallback(async () => {
     setFcError(null);
-    const client = await getClient(); if (!client) { setFcError("Backend not configured."); return; }
-    const res = await listCostForecast(client, projectId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setFcError("Backend not configured."); return; }
+    const res = await listCostForecast(client as TypedSupabaseClient, projectId);
     if (res.ok) setFc(res.data[0] ?? null); else setFcError(res.error);
   }, [projectId]);
   useEffect(() => { void reloadFc(); }, [reloadFc]);
   const recomputeFc = async () => {
     setFcBusy(true); setFcError(null);
-    const client = await getClient(); if (!client) { setFcError("Backend not configured."); setFcBusy(false); return; }
-    const res = await computeCostForecast(client, projectId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setFcError("Backend not configured."); setFcBusy(false); return; }
+    const res = await computeCostForecast(client as TypedSupabaseClient, projectId);
     if (res.ok) setFc(res.data[0] ?? null); else setFcError(res.error);
     setFcBusy(false);
   };

@@ -10,6 +10,8 @@ import { loadProjectHierarchy, locationOptions, locationLabel, type SpatialHiera
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 const STT = [{ value: "present", label: "Present" }, { value: "absent", label: "Absent" }, { value: "half_day", label: "Half day" }, { value: "leave", label: "Leave" }, { value: "on_site_late", label: "Late" }, { value: "off_site", label: "Off-site" }];
 const KIND = [{ value: "labour", label: "Labour" }, { value: "staff", label: "Staff" }, { value: "visitor", label: "Visitor" }];
@@ -28,10 +30,10 @@ export function AttendanceTab({ projectId }: { projectId: string }): JSX.Element
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listAttendance(client, projectId); if (res.ok) setRows(res.data); else setError(res.error);
-    const sr = await listShiftRoster(client, projectId); if (sr.ok) setShifts(sr.data);
-    const sp = await loadProjectHierarchy(client, projectId); if (sp.ok) setHierarchy(sp.data);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listAttendance(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error);
+    const sr = await listShiftRoster(client as TypedSupabaseClient, projectId); if (sr.ok) setShifts(sr.data);
+    const sp = await loadProjectHierarchy(client as TypedSupabaseClient, projectId); if (sp.ok) setHierarchy(sp.data);
     setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);

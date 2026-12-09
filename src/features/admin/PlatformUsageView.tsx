@@ -12,6 +12,8 @@ import { getUsageStats, listUsagePlanCounts, type UsageStats, type PlanCount } f
 
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 // ── Pure helpers (exported for the phase unit tests) ──────────────────────────
 
@@ -44,8 +46,8 @@ export function PlatformUsageView(): JSX.Element {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const [sr, cr] = await Promise.all([getUsageStats(client), listUsagePlanCounts(client)]);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const [sr, cr] = await Promise.all([getUsageStats(client as TypedSupabaseClient), listUsagePlanCounts(client as TypedSupabaseClient)]);
     if (sr.ok) setStats(sr.data); else setError(sr.error);
     if (cr.ok) setCounts(cr.data); else if (!sr.ok) setError(cr.error);
     setLoading(false);

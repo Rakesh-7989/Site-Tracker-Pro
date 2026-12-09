@@ -11,6 +11,8 @@ import { useIsPartnerWriter } from "@/features/project/PartnerScopeContext";
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 const ST = [{ value: "expected", label: "Expected" }, { value: "received", label: "Received" }, { value: "rejected", label: "Rejected" }];
 
@@ -32,15 +34,15 @@ export function MaterialsTab({ projectId }: { projectId: string }): JSX.Element 
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listMaterials(client, projectId); if (res.ok) setRows(res.data); else setError(res.error);
-    const mr = await listMaterialRequests(client, projectId); if (mr.ok) setRequests(mr.data); else setError(mr.error);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listMaterials(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error);
+    const mr = await listMaterialRequests(client as TypedSupabaseClient, projectId); if (mr.ok) setRequests(mr.data); else setError(mr.error);
     setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
   const reloadStockout = useCallback(async () => {
-    const client = await getClient(); if (!client) { setSoReady(true); return; }
-    const res = await computeMaterialStockout(client, projectId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setSoReady(true); return; }
+    const res = await computeMaterialStockout(client as TypedSupabaseClient, projectId);
     if (res.ok) { setStockout(res.data.filter(r => r.stockoutCritical)); setStockoutError(null); } else setStockoutError(res.error);
     setSoReady(true);
   }, [projectId]);

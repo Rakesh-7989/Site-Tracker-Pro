@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useT } from "@/i18n/I18nProvider";
-import { getTypedClient } from "@/lib/supabase/db";
+import { getTypedClient, type TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import {
   listSharedPartnerProjects,
   acceptProjectPartnerInvite,
@@ -26,8 +27,8 @@ export function SharedProjectsCard(): JSX.Element | null {
   const reload = useCallback(async () => {
     try {
       const client = await getTypedClient();
-      if (!client) return;
-      setShared(await listSharedPartnerProjects(client));
+      if (!client && !isCloudflareBackendEnabled()) return;
+      setShared(await listSharedPartnerProjects(client as TypedSupabaseClient));
     } catch {
       setShared([]); // silent: the strip is optional chrome
     }
@@ -40,8 +41,8 @@ export function SharedProjectsCard(): JSX.Element | null {
     setBusy(true); setError(null);
     try {
       const client = await getTypedClient();
-      if (!client) { setError(t("partner.backendError")); return; }
-      const res = await acceptProjectPartnerInvite(client, code.trim());
+      if (!client && !isCloudflareBackendEnabled()) { setError(t("partner.backendError")); return; }
+      const res = await acceptProjectPartnerInvite(client as TypedSupabaseClient, code.trim());
       if (!res.ok) { setError(res.error); return; }
       setAcceptedProjectId(res.projectId);
       setCode("");

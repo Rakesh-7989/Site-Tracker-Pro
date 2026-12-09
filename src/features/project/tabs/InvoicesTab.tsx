@@ -9,6 +9,8 @@ import { ReceiptsPanel } from "./ReceiptsPanel";
 import { createPaymentLink } from "@/app/razorpayQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 
 const STATUS_TONE: Record<InvoiceStatus, "neutral" | "success" | "info" | "danger"> = {
@@ -54,8 +56,8 @@ export function InvoicesTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listInvoices(client, projectId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listInvoices(client as TypedSupabaseClient, projectId);
     if (res.ok) {
       setRows(res.data);
       const totals = res.data.reduce((acc, r) => {

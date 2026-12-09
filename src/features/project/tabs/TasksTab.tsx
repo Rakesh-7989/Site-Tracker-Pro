@@ -7,6 +7,8 @@ import { Card, Button, Badge, Spinner, Alert } from "@/components/ui/atoms";
 import { Input, Select } from "@/components/ui/forms";
 import { useT } from "@/i18n/I18nProvider";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useIsPartnerWriter } from "@/features/project/PartnerScopeContext";
 import {
   listTasks, createTask, setTaskStatus, deleteTask, nextTaskStatus,
@@ -39,8 +41,8 @@ export function TasksTab({ projectId }: { projectId: string }): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError(t("tasksTab.backendError")); setLoading(false); return; }
-    const res = await listTasks(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError(t("tasksTab.backendError")); setLoading(false); return; }
+    const res = await listTasks(client as TypedSupabaseClient, projectId);
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [projectId, t]);

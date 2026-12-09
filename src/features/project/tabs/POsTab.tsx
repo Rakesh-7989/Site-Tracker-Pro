@@ -9,6 +9,8 @@ import { listPoReceipts, addPoReceipt, deletePoReceipt, deliveryProgress, openAm
 import { listMaterialRequests, isOpenRequest, type MaterialRequest } from "@/app/queries/materialRequestQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 const STT = [{ value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "delivered", label: "Delivered" }, { value: "cancelled", label: "Cancelled" }];
 
@@ -49,18 +51,18 @@ export function POsTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listPOs(client, projectId); if (res.ok) setRows(res.data); else setError(res.error);
-    if (orgId) { const v = await listVendors(client, orgId); if (v.ok) setVendors(v.data); }
-    const mr = await listMaterialRequests(client, projectId); if (mr.ok) setRequests(mr.data);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listPOs(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error);
+    if (orgId) { const v = await listVendors(client as TypedSupabaseClient, orgId); if (v.ok) setVendors(v.data); }
+    const mr = await listMaterialRequests(client as TypedSupabaseClient, projectId); if (mr.ok) setRequests(mr.data);
     setLoading(false);
   }, [projectId, orgId]);
   useEffect(() => { void reload(); }, [reload]);
   const { busy, run } = useAction(reload, setError);
 
   const loadReceipts = useCallback(async (poId: string) => {
-    const client = await getClient(); if (!client) return;
-    const res = await listPoReceipts(client, poId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await listPoReceipts(client as TypedSupabaseClient, poId);
     if (res.ok) setReceipts(res.data); else setError(res.error);
   }, []);
   useEffect(() => {

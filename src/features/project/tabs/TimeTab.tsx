@@ -6,6 +6,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAuth, useCan, useOrgSwitcher } from "@/auth";
 import { useAction } from "@/hooks/useAction";
 import { Card, Button, Badge, Spinner, Alert, Icon } from "@/components/ui/atoms";
@@ -56,11 +58,11 @@ export function TimeTab({ projectId }: { projectId: string }): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     const [entriesRes, cardsRes, phasesRes] = await Promise.all([
-      listTimeEntries(client, projectId),
-      listRateCards(client, projectId),
-      listFeePhases(client, projectId),
+      listTimeEntries(client as TypedSupabaseClient, projectId),
+      listRateCards(client as TypedSupabaseClient, projectId),
+      listFeePhases(client as TypedSupabaseClient, projectId),
     ]);
     if (entriesRes.ok) setRows(entriesRes.data); else setError(entriesRes.error);
     if (cardsRes.ok) setRateCards(cardsRes.data);

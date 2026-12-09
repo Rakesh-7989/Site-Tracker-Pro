@@ -7,6 +7,8 @@ import { fmtRupees } from "@/app/queries/financeQueries";
 import { listBoq, createBoq, deleteBoq, type BoqItem, type BoqCategory } from "@/app/queries/siteAdminQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 const CATS: BoqCategory[] = ["Civil", "MEP", "Finishing", "External", "Other"];
 const CAT_OPTS = CATS.map(c => ({ value: c, label: c }));
@@ -21,8 +23,8 @@ export function BoqTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listBoq(client, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listBoq(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
   const { busy, run } = useAction(reload, setError);

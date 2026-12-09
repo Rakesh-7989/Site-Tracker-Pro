@@ -12,6 +12,8 @@ import { Modal } from "@/components/ui/Modal";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { SignaturePad } from "@/components/ui/SignaturePad";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 import {
   listApprovalDrawings, requestApproval, approveDrawing, rejectDrawing, lockDrawing,
@@ -75,11 +77,11 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listApprovalDrawings(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listApprovalDrawings(client as TypedSupabaseClient, projectId);
     if (res.ok) setRows(res.data); else setError(res.error);
     if (canManageLinks) {
-      const lr = await listShareLinks(client, projectId);
+      const lr = await listShareLinks(client as TypedSupabaseClient, projectId);
       if (lr.ok) setShareLinks(lr.data);
     }
     setLoading(false);
@@ -88,8 +90,8 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
 
   const loadComments = useCallback(async (drawingId: string) => {
     const client = await getClient();
-    if (!client) return;
-    const res = await listDrawingComments(client, drawingId);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await listDrawingComments(client as TypedSupabaseClient, drawingId);
     if (res.ok) setCommentsBy(prev => ({ ...prev, [drawingId]: res.data }));
   }, []);
   useEffect(() => {
@@ -106,9 +108,9 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
 
   const submitApproval = useCallback(async (d: ApprovalDrawing, signature: string | null) => {
     const client = await getClient();
-    if (!client || !session?.user.id) return;
+    if ((!client && !isCloudflareBackendEnabled()) || !session?.user.id) return;
     setError(null);
-    const res = await approveDrawing(client, { drawingId: d.id, approvedBy: session.user.id, signature });
+    const res = await approveDrawing(client as TypedSupabaseClient, { drawingId: d.id, approvedBy: session.user.id, signature });
     if (!res.ok) { setError(res.error); return; }
     setApproveTarget(null);
     await reload();
@@ -116,9 +118,9 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
 
   const submitRevision = useCallback(async () => {
     const client = await getClient();
-    if (!client || !revisionParent || !session?.user.id) return;
+    if ((!client && !isCloudflareBackendEnabled()) || !revisionParent || !session?.user.id) return;
     setError(null);
-    const res = await createRevision(client, {
+    const res = await createRevision(client as TypedSupabaseClient, {
       projectId,
       parentId: revisionParent.id,
       title: revisionParent.title,
@@ -134,9 +136,9 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
 
   const submitPin = useCallback(async () => {
     const client = await getClient();
-    if (!client || !selectedId || !session?.user.id || !pinTarget || !pinBody.trim()) return;
+    if ((!client && !isCloudflareBackendEnabled()) || !selectedId || !session?.user.id || !pinTarget || !pinBody.trim()) return;
     setError(null);
-    const res = await addDrawingComment(client, {
+    const res = await addDrawingComment(client as TypedSupabaseClient, {
       drawingId: selectedId, authorId: session.user.id, body: pinBody.trim(),
       x: pinTarget.x, y: pinTarget.y,
     });
@@ -147,9 +149,9 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
 
   const submitReply = useCallback(async (parentId: string) => {
     const client = await getClient();
-    if (!client || !selectedId || !session?.user.id || !replyFor?.body.trim()) return;
+    if ((!client && !isCloudflareBackendEnabled()) || !selectedId || !session?.user.id || !replyFor?.body.trim()) return;
     setError(null);
-    const res = await addDrawingComment(client, {
+    const res = await addDrawingComment(client as TypedSupabaseClient, {
       drawingId: selectedId, authorId: session.user.id, body: replyFor.body.trim(), parentId,
     });
     if (!res.ok) { setError(res.error); return; }
@@ -159,28 +161,28 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
 
   const advanceComment = useCallback(async (id: string, status: CommentStatus) => {
     const client = await getClient();
-    if (!client) return;
+    if (!client && !isCloudflareBackendEnabled()) return;
     setError(null);
     const next = COMMENT_NEXT[status] ?? "closed";
-    const res = await setCommentStatus(client, id, next);
+    const res = await setCommentStatus(client as TypedSupabaseClient, id, next);
     if (!res.ok) { setError(res.error); return; }
     if (selectedId) await loadComments(selectedId);
   }, [selectedId, loadComments]);
 
   const removeComment = useCallback(async (id: string) => {
     const client = await getClient();
-    if (!client) return;
+    if (!client && !isCloudflareBackendEnabled()) return;
     setError(null);
-    const res = await deleteDrawingComment(client, id);
+    const res = await deleteDrawingComment(client as TypedSupabaseClient, id);
     if (!res.ok) { setError(res.error); return; }
     if (selectedId) await loadComments(selectedId);
   }, [selectedId, loadComments]);
 
   const submitLink = useCallback(async (input: { label?: string | null; allowDownload?: boolean; expiresAt?: string | null; maxViews?: number | null; password?: string | null; needOtp?: boolean }) => {
     const client = await getClient();
-    if (!client) return;
+    if (!client && !isCloudflareBackendEnabled()) return;
     setError(null);
-    const res = await createShareLink(client, { projectId, ...input });
+    const res = await createShareLink(client as TypedSupabaseClient, { projectId, ...input });
     if (!res.ok) { setError(res.error); return; }
     setLinkModal(false);
     await reload();

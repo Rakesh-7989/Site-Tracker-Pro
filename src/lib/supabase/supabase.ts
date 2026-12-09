@@ -114,6 +114,9 @@ interface FetchOrgQuotaResult extends AuthResult {
 }
 
 export async function signInWithMagicLink(email: string): Promise<AuthResult> {
+  if (isCloudflareBackendEnabled()) {
+    return cloudflareAuth.requestMagicLink(String(email || "").trim());
+  }
   const sb = await getSupabaseClient();
   if (!sb) return { ok: false, error: "backend-disabled" };
   const { error } = await (sb as TypedSupabaseClient).auth.signInWithOtp({
@@ -227,6 +230,9 @@ export async function signInWithPassword(email: string, password: string): Promi
 }
 
 export async function resetPassword(email: string): Promise<AuthResult> {
+  if (isCloudflareBackendEnabled()) {
+    return cloudflareAuth.requestPasswordReset(String(email || "").trim());
+  }
   const sb = await getSupabaseClient();
   if (!sb) return { ok: false, error: "backend-disabled" };
   const { error } = await (sb as TypedSupabaseClient).auth.resetPasswordForEmail(
@@ -421,7 +427,7 @@ export async function migrateLocalToBackend(): Promise<MigrationResult> {
   return { keys: totalKeys, rows: totalRows };
 }
 
-export function isAuthAvailable(): boolean { return isSupabaseEnabled(); }
+export function isAuthAvailable(): boolean { return isSupabaseEnabled() || isCloudflareBackendEnabled(); }
 
 interface ProbeResult {
   state: "off" | "live" | "degraded" | "offline";
@@ -429,6 +435,16 @@ interface ProbeResult {
 }
 
 export async function probeConnection(): Promise<ProbeResult> {
+  if (isCloudflareBackendEnabled()) {
+    try {
+      const res = await fetch("/api/health");
+      return res.ok
+        ? { state: "live", detail: "cloudflare-workers" }
+        : { state: "offline", detail: "cloudflare health check failed" };
+    } catch {
+      return { state: "offline", detail: "cloudflare health check failed" };
+    }
+  }
   if (!isSupabaseEnabled()) return { state: "off", detail: "VITE_BACKEND=local" };
   try {
     const sb = await getSupabaseClient();

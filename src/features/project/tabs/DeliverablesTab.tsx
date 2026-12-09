@@ -6,6 +6,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useCan, useOrgSwitcher } from "@/auth";
 import { useAction } from "@/hooks/useAction";
 import { Card, Button, Badge, Spinner, Alert, Icon } from "@/components/ui/atoms";
@@ -71,8 +73,8 @@ export function DeliverablesTab({ projectId }: { projectId: string }): JSX.Eleme
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const [d, p, m] = await Promise.all([listDeliverables(client, projectId), listFeePhases(client, projectId), listProjectMembers(client, projectId)]);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const [d, p, m] = await Promise.all([listDeliverables(client as TypedSupabaseClient, projectId), listFeePhases(client as TypedSupabaseClient, projectId), listProjectMembers(client as TypedSupabaseClient, projectId)]);
     if (d.ok) setRows(d.data); else setError(d.error);
     if (p.ok) setPhases(p.data);
     if (m.ok) setMembers(m.data);
@@ -84,8 +86,8 @@ export function DeliverablesTab({ projectId }: { projectId: string }): JSX.Eleme
   const reloadFiles = useCallback(async (deliverableId: string) => {
     setFileLoading(deliverableId); setFileError(null);
     const client = await getClient();
-    if (!client) { setFileError("Backend not configured."); setFileLoading(null); return; }
-    const res = await listDeliverableFiles(client, projectId, deliverableId);
+    if (!client && !isCloudflareBackendEnabled()) { setFileError("Backend not configured."); setFileLoading(null); return; }
+    const res = await listDeliverableFiles(client as TypedSupabaseClient, projectId, deliverableId);
     if (res.ok) setFiles(prev => ({ ...prev, [deliverableId]: res.data }));
     else setFileError(res.error);
     setFileLoading(null);
@@ -135,8 +137,8 @@ export function DeliverablesTab({ projectId }: { projectId: string }): JSX.Eleme
     if (rejected) { setFileError(rejected); return; }
     setUploading(deliverableId); setFileError(null);
     const client = await getClient();
-    if (!client) { setFileError("Backend not configured."); setUploading(null); return; }
-    const res = await uploadDeliverableFile(client, projectId, deliverableId, file, file.name, { upsert: true });
+    if (!client && !isCloudflareBackendEnabled()) { setFileError("Backend not configured."); setUploading(null); return; }
+    const res = await uploadDeliverableFile(client as TypedSupabaseClient, projectId, deliverableId, file, file.name, { upsert: true });
     if (res.ok) await reloadFiles(deliverableId);
     else setFileError(res.error);
     setUploading(null);
@@ -144,21 +146,21 @@ export function DeliverablesTab({ projectId }: { projectId: string }): JSX.Eleme
 
   const download = async (d: Deliverable, name: string) => {
     const client = await getClient();
-    if (!client) { setFileError("Backend not configured."); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setFileError("Backend not configured."); return; }
     const path = deliverableObjectPath(projectId, d.id, name);
-    const res = await deliverableFileUrl(client, path, 300);
+    const res = await deliverableFileUrl(client as TypedSupabaseClient, path, 300);
     if (res.ok) {
       const size = files[d.id]?.find(f => f.name === name)?.size ?? 0;
-      void logDownloadEvent(client, { projectId, register: "deliverable", refId: d.id, fileName: name, filePath: path, sizeBytes: size });
+      void logDownloadEvent(client as TypedSupabaseClient, { projectId, register: "deliverable", refId: d.id, fileName: name, filePath: path, sizeBytes: size });
       window.open(res.data, "_blank", "noopener,noreferrer");
     } else setFileError(res.error);
   };
 
   const removeFile = async (d: Deliverable, name: string) => {
     const client = await getClient();
-    if (!client) { setFileError("Backend not configured."); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setFileError("Backend not configured."); return; }
     const path = deliverableObjectPath(projectId, d.id, name);
-    const res = await deleteDeliverableFiles(client, [path]);
+    const res = await deleteDeliverableFiles(client as TypedSupabaseClient, [path]);
     if (res.ok) await reloadFiles(d.id);
     else setFileError(res.error);
   };
@@ -313,8 +315,8 @@ export function DeliverablesTab({ projectId }: { projectId: string }): JSX.Eleme
                             cacheKey={deliverableObjectPath(projectId, d.id, f.name)}
                             getUrl={async () => {
                               const client = await getClient();
-                              if (!client) return { ok: false as const, error: "Backend not configured." };
-                              return deliverableFileUrl(client, deliverableObjectPath(projectId, d.id, f.name), 300);
+                              if (!client && !isCloudflareBackendEnabled()) return { ok: false as const, error: "Backend not configured." };
+                              return deliverableFileUrl(client as TypedSupabaseClient, deliverableObjectPath(projectId, d.id, f.name), 300);
                             }}
                           />
                         ) : (
@@ -356,9 +358,9 @@ export function DeliverablesTab({ projectId }: { projectId: string }): JSX.Eleme
         label="deliverable"
         getUrl={async () => {
           const client = await getClient();
-          if (!client) return { ok: false, error: "Backend not configured." };
+          if (!client && !isCloudflareBackendEnabled()) return { ok: false, error: "Backend not configured." };
           if (!previewTarget) return { ok: false, error: "No file selected." };
-          return deliverableFileUrl(client, deliverableObjectPath(projectId, previewTarget.id, previewTarget.name), 120);
+          return deliverableFileUrl(client as TypedSupabaseClient, deliverableObjectPath(projectId, previewTarget.id, previewTarget.name), 120);
         }}
       />
     </div>

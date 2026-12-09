@@ -26,6 +26,8 @@ import { DESIGN_STAGES, DESIGN_STAGE_LABEL, type DesignStageId } from "@/app/eng
 import { getDesignWorkflow, advanceDesignWorkflow, approveDesignWorkflow } from "@/app/queries/designWorkflowQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 const STT = [{ value: "current", label: "Current" }, { value: "superseded", label: "Superseded" }];
 
@@ -53,8 +55,8 @@ export function DrawingsTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listDrawings(client, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listDrawings(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
   const { busy, run } = useAction(reload, setError);
@@ -62,8 +64,8 @@ export function DrawingsTab({ projectId }: { projectId: string }): JSX.Element {
   // Phase E Opt2: persisted workflow stage stepper.
   const [flow, setFlow] = useState<DesignStageId | null>(null);
   const loadFlow = useCallback(async () => {
-    const client = await getClient(); if (!client) return;
-    const res = await getDesignWorkflow(client, projectId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await getDesignWorkflow(client as TypedSupabaseClient, projectId);
     if (res.ok) setFlow(res.data?.stage ?? null);
   }, [projectId]);
   useEffect(() => { void loadFlow(); }, [loadFlow]);
@@ -77,8 +79,8 @@ export function DrawingsTab({ projectId }: { projectId: string }): JSX.Element {
       const pair = pairs[pairIndex];
       if (!pair) return;
       const client = await getClient();
-      if (!client || cancelled) return;
-      const src = await resolveDiffPair(client, projectId, pair.old, pair.newer);
+      if ((!client && !isCloudflareBackendEnabled()) || cancelled) return;
+      const src = await resolveDiffPair(client as TypedSupabaseClient, projectId, pair.old, pair.newer);
       if (cancelled) return;
       setCompareImages({ oldImage: src.oldImage, newImage: src.newImage });
     })();
@@ -88,8 +90,8 @@ export function DrawingsTab({ projectId }: { projectId: string }): JSX.Element {
   const reloadFiles = useCallback(async (drawingId: string) => {
     setFileLoading(drawingId); setFileError(null);
     const client = await getClient();
-    if (!client) { setFileError("Backend not configured."); setFileLoading(null); return; }
-    const res = await listDrawingFiles(client, projectId, drawingId);
+    if (!client && !isCloudflareBackendEnabled()) { setFileError("Backend not configured."); setFileLoading(null); return; }
+    const res = await listDrawingFiles(client as TypedSupabaseClient, projectId, drawingId);
     if (res.ok) setFiles(prev => ({ ...prev, [drawingId]: res.data }));
     else setFileError(res.error);
     setFileLoading(null);
@@ -122,13 +124,13 @@ export function DrawingsTab({ projectId }: { projectId: string }): JSX.Element {
     if (rejected) { setFileError(rejected); return; }
     setUploading(drawingId); setFileError(null);
     const client = await getClient();
-    if (!client) { setFileError("Backend not configured."); setUploading(null); return; }
-    const res = await uploadDrawingFile(client, projectId, drawingId, file, file.name, { upsert: true });
+    if (!client && !isCloudflareBackendEnabled()) { setFileError("Backend not configured."); setUploading(null); return; }
+    const res = await uploadDrawingFile(client as TypedSupabaseClient, projectId, drawingId, file, file.name, { upsert: true });
     if (res.ok) {
       await reloadFiles(drawingId);
       if (isRasterFileName(file.name)) {
         const path = drawingObjectPath(projectId, drawingId, file.name);
-        await setDrawingPreviewUrl(client, drawingId, path);
+        await setDrawingPreviewUrl(client as TypedSupabaseClient, drawingId, path);
         setRows(prev => prev.map(x => x.id === drawingId ? { ...x, previewUrl: path } : x));
       }
     }
@@ -138,21 +140,21 @@ export function DrawingsTab({ projectId }: { projectId: string }): JSX.Element {
 
   const download = async (d: Drawing, name: string) => {
     const client = await getClient();
-    if (!client) { setFileError("Backend not configured."); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setFileError("Backend not configured."); return; }
     const path = drawingObjectPath(projectId, d.id, name);
-    const res = await drawingFileUrl(client, path, 300);
+    const res = await drawingFileUrl(client as TypedSupabaseClient, path, 300);
     if (res.ok) {
       const size = files[d.id]?.find(f => f.name === name)?.size ?? 0;
-      void logDownloadEvent(client, { projectId, register: "drawing", refId: d.id, fileName: name, filePath: path, sizeBytes: size });
+      void logDownloadEvent(client as TypedSupabaseClient, { projectId, register: "drawing", refId: d.id, fileName: name, filePath: path, sizeBytes: size });
       window.open(res.data, "_blank", "noopener,noreferrer");
     } else setFileError(res.error);
   };
 
   const removeFile = async (d: Drawing, name: string) => {
     const client = await getClient();
-    if (!client) { setFileError("Backend not configured."); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setFileError("Backend not configured."); return; }
     const path = drawingObjectPath(projectId, d.id, name);
-    const res = await deleteDrawingFiles(client, [path]);
+    const res = await deleteDrawingFiles(client as TypedSupabaseClient, [path]);
     if (res.ok) await reloadFiles(d.id);
     else setFileError(res.error);
   };
@@ -276,8 +278,8 @@ export function DrawingsTab({ projectId }: { projectId: string }): JSX.Element {
                           cacheKey={drawingObjectPath(projectId, r.id, f.name)}
                           getUrl={async () => {
                             const client = await getClient();
-                            if (!client) return { ok: false as const, error: "Backend not configured." };
-                            return drawingFileUrl(client, drawingObjectPath(projectId, r.id, f.name), 300);
+                            if (!client && !isCloudflareBackendEnabled()) return { ok: false as const, error: "Backend not configured." };
+                            return drawingFileUrl(client as TypedSupabaseClient, drawingObjectPath(projectId, r.id, f.name), 300);
                           }}
                         />
                       ) : (
@@ -341,9 +343,9 @@ export function DrawingsTab({ projectId }: { projectId: string }): JSX.Element {
         label="drawing"
         getUrl={async () => {
           const client = await getClient();
-          if (!client) return { ok: false, error: "Backend not configured." };
+          if (!client && !isCloudflareBackendEnabled()) return { ok: false, error: "Backend not configured." };
           if (!previewTarget) return { ok: false, error: "No file selected." };
-          return drawingFileUrl(client, drawingObjectPath(projectId, previewTarget.id, previewTarget.name), 120);
+          return drawingFileUrl(client as TypedSupabaseClient, drawingObjectPath(projectId, previewTarget.id, previewTarget.name), 120);
         }}
       />
     </div>

@@ -6,6 +6,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useCan, useOrgSwitcher } from "@/auth";
 import { useAction } from "@/hooks/useAction";
 import { Card, Button, Badge, Spinner, Alert, AccessDenied } from "@/components/ui/atoms";
@@ -32,8 +34,8 @@ function Installations({ roomId, canManage }: { roomId: string; canManage: boole
   const [plannedStr, setPlannedStr] = useState("");
 
   const reload = useCallback(async () => {
-    const client = await getClient(); if (!client) return;
-    const res = await listInstallations(client, roomId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await listInstallations(client as TypedSupabaseClient, roomId);
     if (res.ok) setRows(res.data);
   }, [roomId]);
 
@@ -41,18 +43,18 @@ function Installations({ roomId, canManage }: { roomId: string; canManage: boole
 
   const add = async () => {
     if (!item.trim()) return;
-    const client = await getClient(); if (!client) return;
-    const r = await addInstallation(client, { roomId, item: item.trim(), plannedDate: plannedStr || null });
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const r = await addInstallation(client as TypedSupabaseClient, { roomId, item: item.trim(), plannedDate: plannedStr || null });
     if (r.ok) { setItem(""); setPlannedStr(""); void reload(); }
   };
 
   const toggle = async (i: RoomInstallation) => {
-    const client = await getClient(); if (!client) return;
-    await setInstallStatus(client, i.id, INSTALL_NEXT[i.status]); void reload();
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    await setInstallStatus(client as TypedSupabaseClient, i.id, INSTALL_NEXT[i.status]); void reload();
   };
   const del = async (id: string) => {
-    const client = await getClient(); if (!client) return;
-    await deleteInstallation(client, id); void reload();
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    await deleteInstallation(client as TypedSupabaseClient, id); void reload();
   };
 
   return (
@@ -99,8 +101,8 @@ export function RoomsTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listInteriorRooms(client, projectId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listInteriorRooms(client as TypedSupabaseClient, projectId);
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [projectId]);

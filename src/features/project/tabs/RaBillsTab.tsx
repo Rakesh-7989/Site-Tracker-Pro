@@ -13,6 +13,8 @@ import { listUnlinkedMb, listMbForRa, unlinkMb, mbSelectionTotal, sumMbForRa, li
 import { ReceiptsPanel } from "./ReceiptsPanel";
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 const STT = [{ value: "submitted", label: "Submitted" }, { value: "approved", label: "Approved" }, { value: "paid", label: "Paid" }, { value: "rejected", label: "Rejected" }];
 
@@ -35,15 +37,15 @@ export function RaBillsTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listRaBills(client, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listRaBills(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
   const { busy, run } = useAction(reload, setError);
 
   const handleRecalcAll = async () => {
-    const client = await getClient(); if (!client) return;
-    const res = await recalcAllRaBillsFromMb(client);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await recalcAllRaBillsFromMb(client as TypedSupabaseClient);
     if (res.ok) {
       void reload();
     }
@@ -52,8 +54,8 @@ export function RaBillsTab({ projectId }: { projectId: string }): JSX.Element {
   const loadUnlinked = useCallback(async () => {
     if (!canCreate) return;
     setMbLoading(true);
-    const client = await getClient(); if (!client) { setMbLoading(false); return; }
-    const res = await listUnlinkedMb(client, projectId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setMbLoading(false); return; }
+    const res = await listUnlinkedMb(client as TypedSupabaseClient, projectId);
     if (res.ok) { setUnlinked(res.data); setSelected(prev => new Set([...prev].filter(id => res.data.some(m => m.id === id)))); }
     setMbLoading(false);
   }, [canCreate, projectId]);
@@ -163,8 +165,8 @@ function MbRows({ raBillId, canApprove, run }: { raBillId: string; canApprove: b
   useEffect(() => {
     let live = true;
     (async () => {
-      const client = await getClient(); if (!client) { setLoading(false); return; }
-      const res = await listMbForRa(client, raBillId);
+      const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setLoading(false); return; }
+      const res = await listMbForRa(client as TypedSupabaseClient, raBillId);
       if (live) { if (res.ok) setMb(res.data); setLoading(false); }
     })();
     return () => { live = false; };
@@ -173,17 +175,17 @@ function MbRows({ raBillId, canApprove, run }: { raBillId: string; canApprove: b
   useEffect(() => {
     let live = true;
     (async () => {
-      const client = await getClient(); if (!client) return;
-      const res = await listMbDriftsForRa(client, raBillId);
+      const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+      const res = await listMbDriftsForRa(client as TypedSupabaseClient, raBillId);
       if (live) { if (res.ok) setDrift(res.data); }
     })();
     return () => { live = false; };
   }, [raBillId]);
 
   const handleRecalc = async () => {
-    const client = await getClient(); if (!client) return;
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     setSumLoading(true);
-    const res = await sumMbForRa(client, raBillId);
+    const res = await sumMbForRa(client as TypedSupabaseClient, raBillId);
     if (res.ok) setSum(res.data);
     setSumLoading(false);
   };
