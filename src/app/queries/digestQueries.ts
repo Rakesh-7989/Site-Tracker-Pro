@@ -1,5 +1,7 @@
 // SiteTrack Pro — digest subscription & dispatch queries.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(data: T): Result<T> => ({ ok: true, data });
 const err = (e: unknown): Result<never> => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
@@ -12,6 +14,16 @@ export interface DigestSubscription { id: string; orgId: string; projectId: stri
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listDigestSubscriptions(client: any, orgId: string): Promise<Result<DigestSubscription[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listDigestSubscriptions(orgId);
+      if (!res.ok) return err(res.error ?? "Failed to load digest subscriptions");
+      return ok(((res.data?.subscriptions ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id), orgId: String(r.org_id ?? orgId), projectId: r.project_id == null ? null : String(r.project_id),
+        promoterPhoneE164: String(r.promoter_phone_e164 ?? ""), promoterName: r.promoter_name == null ? null : String(r.promoter_name),
+        language: (r.language as DigestLang) || "en", timezone: String(r.timezone ?? "Asia/Kolkata"),
+        hourLocal: Number(r.hour_local ?? 7), status: (r.status as DigestStatus) || "active", projectName: null,
+      })));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("digest_subscriptions").select("id, org_id, project_id, promoter_phone_e164, promoter_name, language, timezone, hour_local, status").eq("org_id", orgId).order("created_at", { ascending: false });
     if (error) return dbErr(error);

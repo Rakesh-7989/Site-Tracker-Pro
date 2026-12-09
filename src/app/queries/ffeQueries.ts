@@ -5,6 +5,7 @@
 
 import { listProjectsByType } from "./utilizationQueries";
 import type { MemberProjectScope } from "./queries";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -116,6 +117,11 @@ export const FFE_PROJECT_TYPES: readonly string[] = ["design", "interior"];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listFfeEntries(client: any, projectId: string): Promise<Result<FfeEntry[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listFfeEntries(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load FF&E entries");
+      return ok(((res.data?.entries ?? []) as Array<Record<string, unknown>>).map(mapFfeRow));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("ffe_entries")
@@ -143,6 +149,27 @@ export interface FfeOrgProject {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgFfe(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<FfeOrgProject[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listOrgFfe(orgId);
+      if (!res.ok) return er(res.error ?? "Failed to load org FF&E");
+      const raw = (res.data?.entries ?? []) as Array<Record<string, unknown>>;
+      const allowed = scope.mode === "member" ? new Set(scope.projectIds) : null;
+      const byProj = new Map<string, FfeOrgProject>();
+      for (const r of raw) {
+        const pid = String(r.project_id ?? "");
+        if (allowed && !allowed.has(pid)) continue;
+        if (!byProj.has(pid)) {
+          byProj.set(pid, {
+            projectId: pid,
+            name: String(r.project_name ?? ""),
+            type: r.project_type == null ? null : String(r.project_type),
+            entries: [],
+          });
+        }
+        byProj.get(pid)!.entries.push(mapFfeRow(r));
+      }
+      return ok(Array.from(byProj.values()));
+    }
     if (!client) return { ok: true, data: [] };
     const projectsRes = await listProjectsByType(client, orgId, FFE_PROJECT_TYPES, scope);
     if (!projectsRes.ok) return projectsRes;
@@ -263,6 +290,25 @@ export async function upsertFfeEntry(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.upsertFfeEntry(input.projectId, {
+        id: input.id ?? null,
+        code: input.code,
+        category: input.category ?? "furniture",
+        name: input.name,
+        spaceOrRoom: input.spaceOrRoom ?? null,
+        manufacturer: input.manufacturer ?? null,
+        model: input.model ?? null,
+        finish: input.finish ?? null,
+        dimensions: input.dimensions ?? null,
+        qty: input.qty,
+        unitCost: input.unitCost ?? 0,
+        status: input.status ?? "specified",
+        notes: input.notes ?? null,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to save FF&E entry");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,

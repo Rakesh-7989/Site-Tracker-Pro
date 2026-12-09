@@ -6,6 +6,7 @@
 
 import type { Capability, OrgCustomRole } from "@/auth";
 import { normalizeOrgRole } from "@/auth";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type CRResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -13,6 +14,14 @@ export type CRResult<T> = { ok: true; data: T } | { ok: false; error: string };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgRoles(client: any, orgId: string): Promise<CRResult<OrgCustomRole[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listOrgCustomRoles(orgId);
+      if (!res.ok) return { ok: false, error: res.error ?? "Failed to load custom roles" };
+      const roles = ((res.data?.roles ?? []) as Array<Record<string, unknown>>)
+        .map(normalizeOrgRole)
+        .filter((r): r is OrgCustomRole => r !== null);
+      return { ok: true, data: roles };
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("org_roles")
@@ -36,6 +45,17 @@ export async function createOrgRole(
   input: { orgId: string; key: string; label: string; description?: string; basedOn?: string | null; capabilities: Capability[]; createdBy: string },
 ): Promise<CRResult<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createOrgCustomRole(input.orgId, {
+        key: input.key,
+        label: input.label,
+        description: input.description,
+        basedOn: input.basedOn ?? null,
+        capabilities: input.capabilities,
+      });
+      if (!res.ok) return { ok: false, error: res.error ?? "Failed to create custom role" };
+      return { ok: true, data: { id: String(res.data?.id ?? "") } };
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client
       .from("org_roles")

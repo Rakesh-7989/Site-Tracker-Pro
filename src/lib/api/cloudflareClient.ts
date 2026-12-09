@@ -879,5 +879,76 @@ export const cloudflareApi = {
     cfRequest<{ purchaseOrders: unknown[] }>(`/vendors/${vendorId}/purchase-orders`),
   listMaterialPrices: (orgId: string) =>
     cfRequest<{ prices: unknown[] }>(`/orgs/${orgId}/material-prices`, { orgId }),
+
+  // Phase D Parity APIs
+  listFfeEntries: (projectId: string, orgId?: string) =>
+    cfRequest<{ entries: unknown[] }>(`/projects/${projectId}/ffe`, { orgId }),
+  listOrgFfe: (orgId: string) =>
+    cfRequest<{ entries: unknown[] }>(`/orgs/${orgId}/ffe`, { orgId }),
+  upsertFfeEntry: (projectId: string, input: Record<string, unknown>, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/ffe`, { method: "POST", orgId, body: input }),
+  setFfeStatus: (projectId: string, entryId: string, status: string, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/ffe/${entryId}`, { method: "PATCH", orgId, body: { status } }),
+  deleteFfeEntry: (projectId: string, entryId: string, orgId?: string) =>
+    cfRequest<{ deleted: boolean }>(`/projects/${projectId}/ffe/${entryId}`, { method: "DELETE", orgId }),
+
+  listStatutoryApprovals: (projectId: string, orgId?: string) =>
+    cfRequest<{ approvals: unknown[] }>(`/projects/${projectId}/statutory`, { orgId }),
+  createStatutoryApproval: (projectId: string, input: Record<string, unknown>, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/statutory`, { method: "POST", orgId, body: input }),
+  setStatutoryStatus: (projectId: string, itemId: string, status: string, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/statutory/${itemId}`, { method: "PATCH", orgId, body: { status } }),
+  deleteStatutoryApproval: (projectId: string, itemId: string, orgId?: string) =>
+    cfRequest<{ deleted: boolean }>(`/projects/${projectId}/statutory/${itemId}`, { method: "DELETE", orgId }),
+
+  listOrgTemplates: (orgId: string) =>
+    cfRequest<{ templates: unknown[] }>(`/orgs/${orgId}/templates`, { orgId }),
+  createOrgTemplate: (orgId: string, input: { kind: string; name: string; description?: string }) =>
+    cfRequest<{ id: string }>(`/orgs/${orgId}/templates`, { method: "POST", orgId, body: input }),
+  deleteOrgTemplate: (orgId: string, templateId: string) =>
+    cfRequest<{ deleted: boolean }>(`/orgs/${orgId}/templates/${templateId}`, { method: "DELETE", orgId }),
+
+  listApprovalChains: (orgId: string) =>
+    cfRequest<{ chains: unknown[] }>(`/orgs/${orgId}/approval-chains`, { orgId }),
+  upsertApprovalChain: (orgId: string, input: { resource: string; name: string; rungs: unknown[] }) =>
+    cfRequest<{ ok: boolean }>(`/orgs/${orgId}/approval-chains`, { method: "POST", orgId, body: input }),
+  deleteApprovalChain: (orgId: string, resource: string) =>
+    cfRequest<{ deleted: boolean }>(`/orgs/${orgId}/approval-chains/${resource}`, { method: "DELETE", orgId }),
+
+  listNotifRules: (orgId: string) =>
+    cfRequest<{ rules: unknown[] }>(`/orgs/${orgId}/notification-rules`, { orgId }),
+  createNotifRule: (orgId: string, input: { trigger: string; channel: string }) =>
+    cfRequest<{ id: string }>(`/orgs/${orgId}/notification-rules`, { method: "POST", orgId, body: input }),
+  setNotifRuleEnabled: (orgId: string, ruleId: string, enabled: boolean) =>
+    cfRequest<{ id: string }>(`/orgs/${orgId}/notification-rules/${ruleId}`, { method: "PATCH", orgId, body: { enabled } }),
+  deleteNotifRule: (orgId: string, ruleId: string) =>
+    cfRequest<{ deleted: boolean }>(`/orgs/${orgId}/notification-rules/${ruleId}`, { method: "DELETE", orgId }),
+
+  logDownloadEvent: (input: { projectId: string; register: string; refId: string; fileName: string; filePath: string; sizeBytes: number }) =>
+    cfRequest<{ id: string }>("/download-events", { method: "POST", body: input }),
+  listOrgDownloadEvents: (orgId: string, limit = 200) =>
+    cfRequest<{ events: unknown[] }>(`/orgs/${orgId}/download-events?limit=${encodeURIComponent(String(limit))}`, { orgId }),
+
+  listDigestSubscriptions: (orgId: string) =>
+    cfRequest<{ subscriptions: unknown[] }>(`/orgs/${orgId}/digest-subscriptions`, { orgId }),
+
+  listOpsToggles: () =>
+    cfRequest<{ toggles: unknown[] }>("/platform/ops-toggles"),
+  upsertOpsToggle: (key: string, enabled: boolean) =>
+    cfRequest<{ ok: boolean }>("/platform/ops-toggles", { method: "POST", body: { key, enabled } }),
+
+  listOrgCustomRoles: (orgId: string) =>
+    cfRequest<{ roles: unknown[] }>(`/orgs/${orgId}/custom-roles`, { orgId }),
+  createOrgCustomRole: (orgId: string, input: { key: string; label: string; description?: string; basedOn?: string | null; capabilities: string[] }) =>
+    cfRequest<{ id: string }>(`/orgs/${orgId}/custom-roles`, { method: "POST", orgId, body: input }),
+  deleteOrgCustomRole: (orgId: string, roleId: string) =>
+    cfRequest<{ deleted: boolean }>(`/orgs/${orgId}/custom-roles/${roleId}`, { method: "DELETE", orgId }),
+
+  listCapabilityOverrides: (orgId: string | null) =>
+    cfRequest<{ overrides: unknown[] }>(`/platform/capability-overrides${orgId ? `?org_id=${encodeURIComponent(orgId)}` : ""}`),
+  setCapabilityOverride: (input: { orgId: string | null; role: string; capability: string; mode: "grant" | "revoke" }) =>
+    cfRequest<{ id: string }>("/platform/capability-overrides", { method: "POST", body: input }),
+  clearCapabilityOverride: (orgId: string | null, role: string, capability: string) =>
+    cfRequest<{ ok: boolean }>(`/platform/capability-overrides?role=${encodeURIComponent(role)}&capability=${encodeURIComponent(capability)}${orgId ? `&org_id=${encodeURIComponent(orgId)}` : ""}`, { method: "DELETE" }),
 };
 

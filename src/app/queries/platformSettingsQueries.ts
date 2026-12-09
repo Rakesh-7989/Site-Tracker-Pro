@@ -1,4 +1,5 @@
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 // SiteTrack Pro — platform system settings queries.
 //
@@ -13,6 +14,19 @@ export interface ToggleRow { id: string; key: string; value: string; }
 
 export async function listOpsToggles(client: TypedSupabaseClient): Promise<PResult<ToggleRow[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listOpsToggles();
+      if (!res.ok) return { ok: false, error: res.error ?? "Failed to load ops toggles" };
+      const rows = (res.data?.toggles ?? []) as Array<{ key?: unknown; enabled?: unknown }>;
+      return {
+        ok: true,
+        data: rows.map((r) => ({
+          id: String(r.key ?? ""),
+          key: String(r.key ?? ""),
+          value: r.enabled === true || r.enabled === 1 ? "true" : "false",
+        })),
+      };
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("platform_feature_flags")
       .select("key, enabled");
@@ -30,6 +44,11 @@ export async function listOpsToggles(client: TypedSupabaseClient): Promise<PResu
 
 export async function upsertOpsToggle(client: TypedSupabaseClient, key: string, value: string): Promise<PResult<void>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.upsertOpsToggle(key, value === "true");
+      if (!res.ok) return { ok: false, error: res.error ?? "Failed to update toggle" };
+      return { ok: true, data: undefined };
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("platform_feature_flags")
       .upsert({ key, enabled: value === "true" }, { onConflict: "key" });

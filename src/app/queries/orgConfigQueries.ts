@@ -2,6 +2,8 @@
 // chains, notification rules. DB-wired via the migration 78 bridge (GRANT +
 // v3 read/write policies). Writes are direct table ops gated by RLS.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type CResult<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): CResult<T> => ({ ok: true, data: d });
 const er = (e: unknown): CResult<never> => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
@@ -16,6 +18,13 @@ const asKind = oneOf<TemplateKind>(TEMPLATE_KINDS, "project");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listTemplates(client: any, orgId: string): Promise<CResult<Template[]>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.listOrgTemplates(orgId);
+    if (!res.ok) return er(res.error ?? "Failed to load templates");
+    return ok(((res.data?.templates ?? []) as Array<Record<string, unknown>>).map(r => ({
+      id: String(r.id), kind: asKind(r.kind), name: String(r.name ?? ""), description: r.description == null ? null : String(r.description),
+    })));
+  }
   if (!client) return ok([]);
   try {
     const { data, error } = await client.from("templates").select("id, kind, name, description").eq("org_id", orgId).order("kind", { ascending: true });
@@ -25,6 +34,11 @@ export async function listTemplates(client: any, orgId: string): Promise<CResult
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createTemplate(client: any, input: { orgId: string; kind: TemplateKind; name: string; description?: string; createdBy: string }): Promise<CResult<{ id: string }>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.createOrgTemplate(input.orgId, { kind: input.kind, name: input.name, description: input.description });
+    if (!res.ok) return er(res.error ?? "Failed to create template");
+    return ok({ id: String(res.data?.id ?? "") });
+  }
   if (!client) return er("Cloudflare migration pending for templates");
   try {
     const { data, error } = await client.from("templates").insert({ org_id: input.orgId, kind: input.kind, name: input.name, description: input.description || null, payload: {}, created_by: input.createdBy }).select("id").single();
@@ -51,6 +65,13 @@ function parseRungs(v: unknown): ApprovalRung[] {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listChains(client: any, orgId: string): Promise<CResult<ApprovalChain[]>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.listApprovalChains(orgId);
+    if (!res.ok) return er(res.error ?? "Failed to load approval chains");
+    return ok(((res.data?.chains ?? []) as Array<Record<string, unknown>>).map(r => ({
+      resource: asResource(r.resource), name: String(r.name ?? ""), rungs: parseRungs(r.rungs),
+    })));
+  }
   if (!client) return ok([]);
   try {
     const { data, error } = await client.from("approval_chains").select("resource, name, rungs").eq("org_id", orgId).order("resource", { ascending: true });
@@ -60,6 +81,11 @@ export async function listChains(client: any, orgId: string): Promise<CResult<Ap
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function upsertChain(client: any, input: { orgId: string; resource: ApprovalResource; name: string; rungs: ApprovalRung[]; updatedBy: string }): Promise<CResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.upsertApprovalChain(input.orgId, { resource: input.resource, name: input.name, rungs: input.rungs });
+    if (!res.ok) return er(res.error ?? "Failed to save approval chain");
+    return ok({ ok: true });
+  }
   if (!client) return er("Cloudflare migration pending for approval chains");
   try {
     const { error } = await client.from("approval_chains").upsert({ org_id: input.orgId, resource: input.resource, name: input.name, rungs: input.rungs, updated_by: input.updatedBy }, { onConflict: "org_id,resource" });
@@ -68,6 +94,11 @@ export async function upsertChain(client: any, input: { orgId: string; resource:
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteChain(client: any, orgId: string, resource: ApprovalResource): Promise<CResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.deleteApprovalChain(orgId, resource);
+    if (!res.ok) return er(res.error ?? "Failed to delete approval chain");
+    return ok({ ok: true });
+  }
   if (!client) return er("Cloudflare migration pending for approval chains");
   try { const { error } = await client.from("approval_chains").delete().eq("org_id", orgId).eq("resource", resource); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
@@ -89,6 +120,13 @@ const asChannel = oneOf<NotifChannel>(NOTIF_CHANNELS, "in_app");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listRules(client: any, orgId: string): Promise<CResult<NotifRule[]>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.listNotifRules(orgId);
+    if (!res.ok) return er(res.error ?? "Failed to load notification rules");
+    return ok(((res.data?.rules ?? []) as Array<Record<string, unknown>>).map(r => ({
+      id: String(r.id), trigger: String(r.trigger ?? ""), channel: asChannel(r.channel), enabled: r.enabled !== 0 && r.enabled !== false,
+    })));
+  }
   if (!client) return ok([]);
   try {
     const { data, error } = await client.from("notification_rules").select("id, trigger, channel, enabled").eq("org_id", orgId).order("created_at", { ascending: true });
@@ -98,6 +136,11 @@ export async function listRules(client: any, orgId: string): Promise<CResult<Not
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createRule(client: any, input: { orgId: string; trigger: string; channel: NotifChannel; createdBy: string }): Promise<CResult<{ id: string }>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.createNotifRule(input.orgId, { trigger: input.trigger, channel: input.channel });
+    if (!res.ok) return er(res.error ?? "Failed to create notification rule");
+    return ok({ id: String(res.data?.id ?? "") });
+  }
   if (!client) return er("Cloudflare migration pending for notification rules");
   try {
     const { data, error } = await client.from("notification_rules").insert({ org_id: input.orgId, trigger: input.trigger, channel: input.channel, recipients: [], enabled: true, created_by: input.createdBy }).select("id").single();

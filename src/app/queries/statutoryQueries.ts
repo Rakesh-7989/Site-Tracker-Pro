@@ -7,6 +7,7 @@
 
 import { workflowNextMap } from "../engines/workflowEngine";
 import { STATUTORY_WORKFLOW } from "../engines/workflowDefinitions";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -54,6 +55,24 @@ export function isExpiring(validUntil: string | null, today: string, days = 30):
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listStatutoryApprovals(client: any, projectId: string): Promise<Result<StatutoryApproval[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listStatutoryApprovals(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load statutory approvals");
+      return ok(((res.data?.approvals ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        kind: asKind(r.kind),
+        title: String(r.title ?? ""),
+        authority: r.authority == null ? null : String(r.authority),
+        refNo: r.ref_no == null ? null : String(r.ref_no),
+        appliedAt: r.applied_at == null ? null : String(r.applied_at),
+        status: asStatus(r.status),
+        decisionAt: r.decision_at == null ? null : String(r.decision_at),
+        validUntil: r.valid_until == null ? null : String(r.valid_until),
+        cost: Number(r.cost ?? 0),
+        notes: r.notes == null ? null : String(r.notes),
+        createdAt: String(r.created_at ?? ""),
+      })));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("statutory_approvals")
@@ -94,6 +113,20 @@ export async function upsertStatutoryApproval(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createStatutoryApproval(input.projectId, {
+        kind: input.kind ?? "other",
+        title: input.title,
+        authority: input.authority ?? null,
+        refNo: input.refNo ?? null,
+        appliedAt: input.appliedAt ?? null,
+        validUntil: input.validUntil ?? null,
+        cost: input.cost ?? 0,
+        notes: input.notes ?? null,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to save statutory approval");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,

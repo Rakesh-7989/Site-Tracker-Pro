@@ -39,6 +39,7 @@ import { CrmAndPortalRepository } from "./repositories/crmAndPortalRepository";
 import { Phase7OperationsRepository, type AttendanceKind, type AttendanceStatus, type BoqStatus, type InventoryDirection } from "./repositories/phase7OperationsRepository";
 import { PhaseBParityRepository } from "./repositories/phaseBParityRepository";
 import { PhaseCParityRepository } from "./repositories/phaseCParityRepository";
+import { PhaseDParityRepository } from "./repositories/phaseDParityRepository";
 import {
   Phase8SiteControlsRepository,
   type ChangeOrderStatus,
@@ -2728,6 +2729,252 @@ export default {
       const phaseC = new PhaseCParityRepository(env.DB);
       try {
         return json({ ok: true, purchaseOrders: await phaseC.listVendorPOs(tenant.ctx, vendorPoMatch[1]) });
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // ── PHASE D PARITY ROUTES (FF&E, STATUTORY, ORG CONFIG, GOVERNANCE, PLATFORM) ─
+
+    const phaseDProjMatch = url.pathname.match(
+      /^\/api\/projects\/([^/]+)\/(ffe|statutory)(?:\/([^/]+))?$/
+    );
+    if (phaseDProjMatch) {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const { ctx } = tenant;
+      const [, projectId, subresource, itemId] = phaseDProjMatch;
+      const phaseD = new PhaseDParityRepository(env.DB);
+      try {
+        if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS") {
+          assertWriteRole(ctx);
+        }
+
+        if (subresource === "ffe") {
+          if (!itemId && request.method === "GET") return json({ ok: true, entries: await phaseD.listFfeEntries(ctx, projectId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as {
+              id?: string | null; code?: string; category?: string; name?: string;
+              spaceOrRoom?: string | null; manufacturer?: string | null; model?: string | null;
+              finish?: string | null; dimensions?: string | null; qty?: number; unitCost?: number;
+              status?: string; notes?: string | null;
+            };
+            if (!body.code || !body.name) return json({ ok: false, error: "code and name are required" }, 400);
+            const id = await phaseD.upsertFfeEntry(ctx, projectId, {
+              id: body.id, code: body.code, category: body.category || "furniture", name: body.name,
+              spaceOrRoom: body.spaceOrRoom, manufacturer: body.manufacturer, model: body.model,
+              finish: body.finish, dimensions: body.dimensions, qty: body.qty, unitCost: body.unitCost,
+              status: body.status, notes: body.notes,
+            });
+            return json({ ok: true, id }, body.id ? 200 : 201);
+          }
+          if (itemId && request.method === "PATCH") {
+            const body = (await request.json()) as { status?: string };
+            if (!body.status) return json({ ok: false, error: "status is required" }, 400);
+            const ok = await phaseD.setFfeStatus(ctx, projectId, itemId, body.status);
+            if (!ok) return json({ ok: false, error: "FF&E entry not found" }, 404);
+            return json({ ok: true, id: itemId });
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseD.deleteFfeEntry(ctx, projectId, itemId);
+            if (!ok) return json({ ok: false, error: "FF&E entry not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+
+        if (subresource === "statutory") {
+          if (!itemId && request.method === "GET") return json({ ok: true, approvals: await phaseD.listStatutoryApprovals(ctx, projectId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as {
+              kind?: string; title?: string; authority?: string | null; refNo?: string | null;
+              appliedAt?: string | null; validUntil?: string | null; cost?: number; notes?: string | null;
+            };
+            if (!body.title) return json({ ok: false, error: "title is required" }, 400);
+            const id = `stat_${crypto.randomUUID()}`;
+            await phaseD.createStatutoryApproval(ctx, projectId, {
+              id, kind: body.kind || "other", title: body.title, authority: body.authority,
+              refNo: body.refNo, appliedAt: body.appliedAt, validUntil: body.validUntil,
+              cost: body.cost, notes: body.notes,
+            });
+            return json({ ok: true, id }, 201);
+          }
+          if (itemId && request.method === "PATCH") {
+            const body = (await request.json()) as { status?: string };
+            if (!body.status) return json({ ok: false, error: "status is required" }, 400);
+            const ok = await phaseD.setStatutoryStatus(ctx, projectId, itemId, body.status);
+            if (!ok) return json({ ok: false, error: "Statutory approval not found" }, 404);
+            return json({ ok: true, id: itemId });
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseD.deleteStatutoryApproval(ctx, projectId, itemId);
+            if (!ok) return json({ ok: false, error: "Statutory approval not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    const phaseDOrgMatch = url.pathname.match(
+      /^\/api\/orgs\/([^/]+)\/(ffe|templates|approval-chains|notification-rules|download-events|digest-subscriptions|custom-roles)(?:\/([^/]+))?$/
+    );
+    if (phaseDOrgMatch) {
+      const [, orgId, kind, itemId] = phaseDOrgMatch;
+      const tenant = await requireTenantContext(orgId);
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const { ctx } = tenant;
+      const phaseD = new PhaseDParityRepository(env.DB);
+      try {
+        if (kind === "ffe" && request.method === "GET") {
+          return json({ ok: true, entries: await phaseD.listOrgFfe(ctx, orgId) });
+        }
+        if (kind === "templates") {
+          if (!itemId && request.method === "GET") return json({ ok: true, templates: await phaseD.listTemplates(ctx, orgId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as { kind?: string; name?: string; description?: string };
+            if (!body.kind || !body.name) return json({ ok: false, error: "kind and name are required" }, 400);
+            const id = `tpl_${crypto.randomUUID()}`;
+            await phaseD.createTemplate(ctx, orgId, { id, kind: body.kind, name: body.name, description: body.description });
+            return json({ ok: true, id }, 201);
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseD.deleteTemplate(ctx, orgId, itemId);
+            if (!ok) return json({ ok: false, error: "Template not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+        if (kind === "approval-chains") {
+          if (!itemId && request.method === "GET") return json({ ok: true, chains: await phaseD.listChains(ctx, orgId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as { resource?: string; name?: string; rungs?: unknown[] };
+            if (!body.resource || !body.name) return json({ ok: false, error: "resource and name are required" }, 400);
+            await phaseD.upsertChain(ctx, orgId, { resource: body.resource, name: body.name, rungs: body.rungs ?? [] });
+            return json({ ok: true });
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseD.deleteChain(ctx, orgId, itemId);
+            if (!ok) return json({ ok: false, error: "Approval chain not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+        if (kind === "notification-rules") {
+          if (!itemId && request.method === "GET") return json({ ok: true, rules: await phaseD.listRules(ctx, orgId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as { trigger?: string; channel?: string };
+            if (!body.trigger || !body.channel) return json({ ok: false, error: "trigger and channel are required" }, 400);
+            const id = `nrl_${crypto.randomUUID()}`;
+            await phaseD.createRule(ctx, orgId, { id, trigger: body.trigger, channel: body.channel });
+            return json({ ok: true, id }, 201);
+          }
+          if (itemId && request.method === "PATCH") {
+            const body = (await request.json()) as { enabled?: boolean };
+            const ok = await phaseD.setRuleEnabled(ctx, orgId, itemId, body.enabled !== false);
+            if (!ok) return json({ ok: false, error: "Notification rule not found" }, 404);
+            return json({ ok: true, id: itemId });
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseD.deleteRule(ctx, orgId, itemId);
+            if (!ok) return json({ ok: false, error: "Notification rule not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+        if (kind === "download-events" && request.method === "GET") {
+          const limit = Number(url.searchParams.get("limit") || "200");
+          return json({ ok: true, events: await phaseD.listOrgDownloadEvents(ctx, orgId, limit) });
+        }
+        if (kind === "digest-subscriptions" && request.method === "GET") {
+          return json({ ok: true, subscriptions: await phaseD.listDigestSubscriptions(ctx, orgId) });
+        }
+        if (kind === "custom-roles") {
+          if (!itemId && request.method === "GET") return json({ ok: true, roles: await phaseD.listOrgRoles(ctx, orgId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as { key?: string; label?: string; description?: string; basedOn?: string | null; capabilities?: string[] };
+            if (!body.key || !body.label) return json({ ok: false, error: "key and label are required" }, 400);
+            const id = `orl_${crypto.randomUUID()}`;
+            await phaseD.createOrgRole(ctx, orgId, {
+              id, key: body.key, label: body.label, description: body.description, basedOn: body.basedOn, capabilities: body.capabilities ?? [],
+            });
+            return json({ ok: true, id }, 201);
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseD.deleteOrgRole(ctx, orgId, itemId);
+            if (!ok) return json({ ok: false, error: "Custom role not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/download-events" && request.method === "POST") {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const body = (await request.json()) as {
+        projectId?: string; register?: string; refId?: string; fileName?: string; filePath?: string; sizeBytes?: number;
+      };
+      if (!body.projectId || !body.register || !body.refId || !body.fileName || !body.filePath) {
+        return json({ ok: false, error: "projectId, register, refId, fileName, and filePath are required" }, 400);
+      }
+      const phaseD = new PhaseDParityRepository(env.DB);
+      try {
+        const id = `dl_${crypto.randomUUID()}`;
+        await phaseD.logDownloadEvent(tenant.ctx, {
+          id, projectId: body.projectId, register: body.register, refId: body.refId,
+          fileName: body.fileName, filePath: body.filePath, sizeBytes: body.sizeBytes ?? 0,
+        });
+        return json({ ok: true, id }, 201);
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/platform/ops-toggles") {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const phaseD = new PhaseDParityRepository(env.DB);
+      try {
+        if (request.method === "GET") return json({ ok: true, toggles: await phaseD.listOpsToggles(tenant.ctx) });
+        if (request.method === "POST") {
+          const body = (await request.json()) as { key?: string; enabled?: boolean };
+          if (!body.key) return json({ ok: false, error: "key is required" }, 400);
+          await phaseD.upsertOpsToggle(tenant.ctx, body.key, body.enabled === true);
+          return json({ ok: true });
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/platform/capability-overrides") {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const phaseD = new PhaseDParityRepository(env.DB);
+      try {
+        if (request.method === "GET") {
+          const orgId = url.searchParams.get("org_id");
+          return json({ ok: true, overrides: await phaseD.listCapabilityOverrides(tenant.ctx, orgId || null) });
+        }
+        if (request.method === "POST") {
+          const body = (await request.json()) as { orgId?: string | null; role?: string; capability?: string; mode?: "grant" | "revoke" };
+          if (!body.role || !body.capability || !body.mode) return json({ ok: false, error: "role, capability, and mode are required" }, 400);
+          const id = `rco_${crypto.randomUUID()}`;
+          await phaseD.setCapabilityOverride(tenant.ctx, { id, orgId: body.orgId ?? null, role: body.role, capability: body.capability, mode: body.mode });
+          return json({ ok: true, id }, 201);
+        }
+        if (request.method === "DELETE") {
+          const orgId = url.searchParams.get("org_id");
+          const role = url.searchParams.get("role") || "";
+          const capability = url.searchParams.get("capability") || "";
+          await phaseD.clearCapabilityOverride(tenant.ctx, orgId || null, role, capability);
+          return json({ ok: true });
+        }
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
