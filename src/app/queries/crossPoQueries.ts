@@ -1,6 +1,8 @@
 // SiteTrack Pro — cross-project purchase orders. Every PO across the org's
 // projects via the org_purchase_orders RPC (migration 88), member-gated.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type CPResult<T> = { ok: true; data: T } | { ok: false; error: string };
 export type POStatus = "pending" | "approved" | "delivered" | "cancelled";
 export interface CrossPO {
@@ -27,6 +29,31 @@ const num = (v: unknown): number => (Number.isFinite(Number(v)) ? Number(v) : 0)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgPurchaseOrders(client: any, orgId: string): Promise<CPResult<CrossPO[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listOrgPurchaseOrders(orgId);
+      if (!res.ok) return { ok: false, error: res.error ?? "Failed to load org purchase orders" };
+      const rows = (res.data?.purchaseOrders ?? []) as Array<Record<string, unknown>>;
+      return {
+        ok: true,
+        data: rows.map((r) => ({
+          id: String(r.id),
+          poNo: String(r.po_number ?? r.po_no ?? ""),
+          projectId: String(r.project_id ?? ""),
+          projectName: String(r.project_name ?? ""),
+          vendorName: r.vendor_name == null ? null : String(r.vendor_name),
+          items: r.items == null ? null : String(r.items),
+          amount: num(r.total_amount ?? r.amount),
+          status: asStatus(r.status === "draft" ? "pending" : r.status === "issued" ? "approved" : r.status === "fulfilled" ? "delivered" : r.status),
+          createdDate: r.created_at == null ? null : String(r.created_at).slice(0, 10),
+          deliveryDate: r.delivery_date == null ? null : String(r.delivery_date).slice(0, 10),
+          receivedAmount: num(r.received_amount),
+          openAmount: Math.max(0, num(r.total_amount ?? r.amount) - num(r.received_amount)),
+          requestedByName: null,
+          approvedByName: null,
+          approvedAt: null,
+        })),
+      };
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("org_purchase_orders", { p_org: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };

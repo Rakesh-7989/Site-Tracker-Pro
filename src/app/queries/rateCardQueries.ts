@@ -5,6 +5,7 @@
 // The billing engine falls back to it when a time entry has no rate snapshot.
 
 import { localDateISO } from "@/lib/utils/dateLocal";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -25,6 +26,20 @@ export interface RateCard {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listRateCards(client: any, projectId: string): Promise<Result<RateCard[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listRateCards(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load rate cards");
+      return ok(((res.data?.rateCards ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        projectId: String(r.project_id ?? projectId),
+        profileId: String(r.profile_id ?? ""),
+        memberName: r.profile_name == null ? null : String(r.profile_name),
+        rate: Number(r.rate ?? 0),
+        effectiveFrom: String(r.effective_from ?? ""),
+        notes: r.notes == null ? null : String(r.notes),
+        createdAt: String(r.created_at ?? ""),
+      })));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("rate_cards")
@@ -50,6 +65,16 @@ export async function upsertRateCard(client: any, input: {
   projectId: string; profileId: string; rate: number; effectiveFrom?: string; notes?: string;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.upsertRateCard(input.projectId, {
+        profileId: input.profileId,
+        rate: input.rate,
+        effectiveFrom: input.effectiveFrom || localDateISO(),
+        notes: input.notes || null,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to save rate card");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client
       .from("rate_cards")

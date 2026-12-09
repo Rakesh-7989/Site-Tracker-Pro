@@ -3,6 +3,7 @@
 
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import type { MemberProjectScope } from "./queries";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -87,6 +88,41 @@ export function crossInvoiceRollup(invoices: CrossInvoice[]): CrossInvoiceRollup
 
 export async function listOrgInvoices(client: TypedSupabaseClient, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<CrossInvoice[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listOrgInvoices(orgId);
+      if (!res.ok) return er(res.error ?? "Failed to load org invoices");
+      const raw = (res.data?.invoices ?? []) as Array<Record<string, unknown>>;
+      const allowedIds = scope.mode === "member" ? new Set(scope.projectIds) : null;
+      const filtered = allowedIds ? raw.filter((r) => allowedIds.has(String(r.project_id ?? ""))) : raw;
+      return ok(
+        filtered.map((r) => {
+          const amount = Number(r.subtotal ?? r.total_amount ?? r.amount ?? 0);
+          const gst = Number(r.gst_amount ?? r.gst ?? 0);
+          const tds = Number(r.tds_amount ?? r.tds ?? 0);
+          const net = netReceivable(amount, gst, tds);
+          const received = Number(r.received_amount ?? 0);
+          const outAmt = Math.max(0, net - received);
+          const issuedDate = r.issue_date ? String(r.issue_date) : r.issued_date ? String(r.issued_date) : null;
+          const dueDate = r.due_date ? String(r.due_date) : null;
+          return {
+            id: String(r.id),
+            no: String(r.invoice_number ?? r.no ?? ""),
+            amount,
+            gst,
+            tds,
+            status: (r.status === "unpaid" ? "sent" : r.status === "void" ? "cancelled" : String(r.status ?? "sent")) as CrossInvoice["status"],
+            issuedDate,
+            projectId: String(r.project_id ?? ""),
+            projectName: String(r.project_name ?? ""),
+            projectType: null,
+            netReceivable: net,
+            received,
+            outstanding: outAmt,
+            paymentStatus: paymentStatusFrom(received, net, dueDate ?? issuedDate),
+          };
+        })
+      );
+    }
     if (!client) return { ok: true, data: [] };
     // Fetch projects in org first
     let projQ = client.from("projects").select("id").eq("org_id", orgId);

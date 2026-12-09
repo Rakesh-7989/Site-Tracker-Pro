@@ -237,7 +237,7 @@ export class PhaseBParityRepository {
     const [co, ra, po] = await Promise.all([
       this.db.prepare(`SELECT id, no, description, cost_impact, status FROM change_orders WHERE project_id = ? AND status = 'submitted'`).bind(projectId).all(),
       this.db.prepare(`SELECT id, no, subcontractor, bill_amount, status FROM ra_bills WHERE project_id = ? AND status = 'submitted'`).bind(projectId).all(),
-      this.db.prepare(`SELECT id, po_no, items, amount, status FROM purchase_orders WHERE project_id = ? AND status = 'pending'`).bind(projectId).all(),
+      this.db.prepare(`SELECT id, po_number, total_amount, status FROM purchase_orders WHERE project_id = ? AND status = 'draft'`).bind(projectId).all(),
     ]);
     const out: Array<{ id: string; kind: "changeorder" | "rabill" | "po"; ref: string; title: string; amount: number | null }> = [];
     for (const r of (co.results || []) as Array<Record<string, unknown>>) {
@@ -247,7 +247,7 @@ export class PhaseBParityRepository {
       out.push({ id: String(r.id), kind: "rabill", ref: String(r.no ?? "RA"), title: String(r.subcontractor ?? "Sub-contractor bill"), amount: r.bill_amount == null ? null : Number(r.bill_amount) });
     }
     for (const r of (po.results || []) as Array<Record<string, unknown>>) {
-      out.push({ id: String(r.id), kind: "po", ref: String(r.po_no ?? "PO"), title: String(r.items ?? "Purchase order"), amount: r.amount == null ? null : Number(r.amount) });
+      out.push({ id: String(r.id), kind: "po", ref: String(r.po_number ?? "PO"), title: "Purchase order", amount: r.total_amount == null ? null : Number(r.total_amount) });
     }
     return out;
   }
@@ -277,7 +277,7 @@ export class PhaseBParityRepository {
         .run();
       return (res.meta.changes ?? 0) > 0;
     }
-    const status = decision === "approved" ? "approved" : "cancelled";
+    const status = decision === "approved" ? "issued" : "cancelled";
     const res = await this.db
       .prepare(`UPDATE purchase_orders SET status = ? WHERE id = ? AND project_id = ?`)
       .bind(status, itemId, projectId)
@@ -293,8 +293,8 @@ export class PhaseBParityRepository {
       this.db.prepare(`SELECT status, budget, progress FROM projects WHERE org_id = ? AND archived_at IS NULL`).bind(orgId).all(),
       this.db.prepare(`SELECT m.status FROM milestones m JOIN projects p ON p.id = m.project_id WHERE p.org_id = ? AND p.archived_at IS NULL`).bind(orgId).all(),
       this.db.prepare(`SELECT t.status FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.org_id = ? AND p.archived_at IS NULL`).bind(orgId).all(),
-      this.db.prepare(`SELECT COALESCE(SUM(po.amount), 0) AS total FROM purchase_orders po JOIN projects p ON p.id = po.project_id WHERE p.org_id = ?`).bind(orgId).first(),
-      this.db.prepare(`SELECT COALESCE(SUM(inv.amount), 0) AS total FROM invoices inv JOIN projects p ON p.id = inv.project_id WHERE p.org_id = ?`).bind(orgId).first(),
+      this.db.prepare(`SELECT COALESCE(SUM(po.total_amount), 0) AS total FROM purchase_orders po JOIN projects p ON p.id = po.project_id WHERE p.org_id = ?`).bind(orgId).first(),
+      this.db.prepare(`SELECT COALESCE(SUM(inv.total_amount), 0) AS total FROM invoices inv JOIN projects p ON p.id = inv.project_id WHERE p.org_id = ?`).bind(orgId).first(),
       this.db.prepare(`SELECT COALESCE(SUM(ra.bill_amount), 0) AS total FROM ra_bills ra JOIN projects p ON p.id = ra.project_id WHERE p.org_id = ?`).bind(orgId).first(),
     ]);
 

@@ -6,6 +6,7 @@
 
 import { workflowNextMap } from "../engines/workflowEngine";
 import { RETAINER_WORKFLOW } from "../engines/workflowDefinitions";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -42,6 +43,21 @@ export interface Retainer {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listRetainers(client: any, projectId: string): Promise<Result<Retainer[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listRetainers(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load retainers");
+      return ok(((res.data?.retainers ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        projectId: String(r.project_id ?? projectId),
+        title: String(r.title ?? ""),
+        monthlyAmount: Number(r.monthly_amount ?? 0),
+        status: asRetainerStatus(r.status),
+        startDate: String(r.start_date ?? ""),
+        endDate: r.end_date == null ? null : String(r.end_date),
+        billingDay: Number(r.billing_day ?? 1),
+        createdAt: String(r.created_at ?? ""),
+      })));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("retainers")
@@ -69,6 +85,17 @@ export async function createRetainer(client: any, input: {
   startDate?: string; endDate?: string | null; billingDay?: number;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createRetainer(input.projectId, {
+        title: input.title,
+        monthlyAmount: input.monthlyAmount,
+        startDate: input.startDate || new Date().toISOString().slice(0, 10),
+        endDate: input.endDate ?? null,
+        billingDay: input.billingDay ?? 1,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to create retainer");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client
       .from("retainers")

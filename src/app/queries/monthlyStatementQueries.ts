@@ -7,6 +7,7 @@
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { listProjectsByType } from "./utilizationQueries";
 import type { MemberProjectScope } from "./queries";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -166,6 +167,53 @@ export async function listOrgMonthlyStatement(
   scope: MemberProjectScope = { mode: "all" }
 ): Promise<Result<MonthlyStatementRow[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const [projRes, stmtRes] = await Promise.all([
+        listProjectsByType(client, orgId, ["consultant", "design", "construction", "interior"], scope),
+        cloudflareApi.getOrgMonthlyStatement(orgId),
+      ]);
+      if (!projRes.ok) return projRes;
+      if (projRes.data.length === 0) return ok([]);
+      if (!stmtRes.ok) return er(stmtRes.error ?? "Failed to load monthly statement");
+      const raw = stmtRes.data ?? { invoices: [], retainers: [], expenses: [], raBills: [], poReceipts: [], timeEntries: [] };
+      const invoices = (raw.invoices as Array<Record<string, unknown>>).map(r => ({
+        projectId: String(r.project_id ?? ""),
+        amount: num(r.amount),
+        source: r.source == null ? null : String(r.source),
+        issuedDate: r.issued_date == null ? null : String(r.issued_date).slice(0, 10),
+      }));
+      const retainers = (raw.retainers as Array<Record<string, unknown>>).map(r => ({
+        projectId: String(r.project_id ?? ""),
+        monthlyAmount: num(r.monthly_amount),
+        status: String(r.status ?? "active"),
+        startDate: String(r.start_date ?? ""),
+        endDate: r.end_date == null ? null : String(r.end_date),
+      }));
+      const expenses = (raw.expenses as Array<Record<string, unknown>>).map(r => ({
+        projectId: String(r.project_id ?? ""),
+        amount: num(r.amount),
+        expenseDate: r.expense_date == null ? null : String(r.expense_date).slice(0, 10),
+      }));
+      const raBills = (raw.raBills as Array<Record<string, unknown>>).map(r => ({
+        projectId: String(r.project_id ?? ""),
+        billAmount: num(r.bill_amount),
+        billDate: r.bill_date == null ? null : String(r.bill_date).slice(0, 10),
+      }));
+      const poReceipts = (raw.poReceipts as Array<Record<string, unknown>>).map(r => ({
+        projectId: String(r.project_id ?? ""),
+        amount: num(r.amount),
+        receivedDate: r.received_date == null ? null : String(r.received_date).slice(0, 10),
+      }));
+      const timeEntries = (raw.timeEntries as Array<Record<string, unknown>>).map(r => ({
+        projectId: String(r.project_id ?? ""),
+        hours: num(r.hours),
+        rate: r.rate == null ? null : num(r.rate),
+        billable: Boolean(r.billable),
+        date: String(r.date ?? "").slice(0, 10),
+        approvalStatus: String(r.approval_status ?? "pending"),
+      }));
+      return ok(buildMonthlyStatement(projRes.data, invoices, retainers, expenses, raBills, poReceipts, timeEntries, monthStart, monthEnd));
+    }
     if (!client) return { ok: true, data: [] };
     const projectsRes = await listProjectsByType(
       client,

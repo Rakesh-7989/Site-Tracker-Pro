@@ -825,5 +825,59 @@ export const cloudflareApi = {
     cfRequest<{ quotas: unknown[]; storage: unknown[] }>(`/orgs/${orgId}/quotas`, { orgId }),
   globalSearch: (query: string) =>
     cfRequest<{ hits: unknown[] }>(`/search?q=${encodeURIComponent(query)}`),
+
+  // Phase C Parity APIs
+  listRetainers: (projectId: string, orgId?: string) =>
+    cfRequest<{ retainers: unknown[] }>(`/projects/${projectId}/retainers`, { orgId }),
+  listOrgRetainers: (orgId: string) =>
+    cfRequest<{ retainers: unknown[] }>(`/orgs/${orgId}/retainers`, { orgId }),
+  createRetainer: (projectId: string, input: { title: string; monthlyAmount: number; startDate?: string; endDate?: string | null; billingDay?: number }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/retainers`, { method: "POST", orgId, body: input }),
+  updateRetainer: (projectId: string, id: string, patch: { title?: string; monthlyAmount?: number; status?: string; endDate?: string | null; billingDay?: number }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/retainers/${id}`, { method: "PATCH", orgId, body: patch }),
+  deleteRetainer: (projectId: string, id: string, orgId?: string) =>
+    cfRequest<{ deleted: boolean }>(`/projects/${projectId}/retainers/${id}`, { method: "DELETE", orgId }),
+
+  listRateCards: (projectId: string, orgId?: string) =>
+    cfRequest<{ rateCards: unknown[] }>(`/projects/${projectId}/rate-cards`, { orgId }),
+  upsertRateCard: (projectId: string, input: { profileId: string; rate: number; effectiveFrom: string; notes?: string | null }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/rate-cards`, { method: "POST", orgId, body: input }),
+  deleteRateCard: (projectId: string, id: string, orgId?: string) =>
+    cfRequest<{ deleted: boolean }>(`/projects/${projectId}/rate-cards/${id}`, { method: "DELETE", orgId }),
+
+  listProjectPOReceipts: (projectId: string, orgId?: string) =>
+    cfRequest<{ receipts: unknown[] }>(`/projects/${projectId}/po-receipts`, { orgId }),
+  createPOReceipt: (projectId: string, input: { poId: string; receivedDate?: string; qty: number; unitPrice?: number; amount: number; notes?: string }, orgId?: string) =>
+    cfRequest<{ id: string }>(`/projects/${projectId}/po-receipts`, { method: "POST", orgId, body: input }),
+
+  listVendorPerformance: (orgId: string, projectId?: string) =>
+    cfRequest<{ performance: unknown[] }>(`/orgs/${orgId}/vendor-performance${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { orgId }),
+
+  listOrgQuotes: (orgId: string) =>
+    cfRequest<{ quotes: unknown[] }>(`/orgs/${orgId}/quotes`, { orgId }),
+  listProjectQuotes: (projectId: string, orgId?: string) =>
+    cfRequest<{ quotes: unknown[] }>(`/projects/${projectId}/quotes`, { orgId }),
+  upsertOrgQuote: (orgId: string, input: Record<string, unknown>) =>
+    cfRequest<{ id: string }>(`/orgs/${orgId}/quotes`, { method: "POST", orgId, body: input }),
+  setOrgQuoteStatus: (orgId: string, quoteId: string, status: string) =>
+    cfRequest<{ id: string }>(`/orgs/${orgId}/quotes/${quoteId}`, { method: "PATCH", orgId, body: { status } }),
+  deleteOrgQuote: (orgId: string, quoteId: string) =>
+    cfRequest<{ deleted: boolean }>(`/orgs/${orgId}/quotes/${quoteId}`, { method: "DELETE", orgId }),
+
+  listOrgInvoices: (orgId: string) =>
+    cfRequest<{ invoices: unknown[] }>(`/orgs/${orgId}/invoices`, { orgId }),
+  listOrgPurchaseOrders: (orgId: string) =>
+    cfRequest<{ purchaseOrders: unknown[] }>(`/orgs/${orgId}/purchase-orders`, { orgId }),
+  listOrgRaBills: (orgId: string) =>
+    cfRequest<{ raBills: unknown[] }>(`/orgs/${orgId}/ra-bills`, { orgId }),
+  getOrgMonthlyStatement: (orgId: string) =>
+    cfRequest<{ invoices: unknown[]; retainers: unknown[]; expenses: unknown[]; raBills: unknown[]; poReceipts: unknown[]; timeEntries: unknown[] }>(`/orgs/${orgId}/monthly-statement`, { orgId }),
+  getProjectFinancialSummary: (projectId: string, orgId?: string) =>
+    cfRequest<{ summary: Record<string, number> }>(`/projects/${projectId}/financial-summary`, { orgId }),
+
+  listVendorPOs: (vendorId: string) =>
+    cfRequest<{ purchaseOrders: unknown[] }>(`/vendors/${vendorId}/purchase-orders`),
+  listMaterialPrices: (orgId: string) =>
+    cfRequest<{ prices: unknown[] }>(`/orgs/${orgId}/material-prices`, { orgId }),
 };
 

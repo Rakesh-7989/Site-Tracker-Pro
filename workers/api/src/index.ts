@@ -38,6 +38,7 @@ import { SiteOpsExtendedRepository } from "./repositories/siteOpsExtendedReposit
 import { CrmAndPortalRepository } from "./repositories/crmAndPortalRepository";
 import { Phase7OperationsRepository, type AttendanceKind, type AttendanceStatus, type BoqStatus, type InventoryDirection } from "./repositories/phase7OperationsRepository";
 import { PhaseBParityRepository } from "./repositories/phaseBParityRepository";
+import { PhaseCParityRepository } from "./repositories/phaseCParityRepository";
 import {
   Phase8SiteControlsRepository,
   type ChangeOrderStatus,
@@ -2571,6 +2572,162 @@ export default {
       const phaseB = new PhaseBParityRepository(env.DB);
       try {
         return json({ ok: true, hits: await phaseB.globalSearch(tenant.ctx, q) });
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // ── PHASE C PARITY ROUTES (FINANCE, PROCUREMENT & CONSULTANCY) ────────────
+
+    const phaseCProjMatch = url.pathname.match(
+      /^\/api\/projects\/([^/]+)\/(retainers|rate-cards|po-receipts|quotes|financial-summary)(?:\/([^/]+))?$/
+    );
+    if (phaseCProjMatch) {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const { ctx } = tenant;
+      const [, projectId, subresource, itemId] = phaseCProjMatch;
+      const phaseC = new PhaseCParityRepository(env.DB);
+      try {
+        if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS") {
+          assertWriteRole(ctx);
+        }
+
+        if (subresource === "retainers") {
+          if (!itemId && request.method === "GET") return json({ ok: true, retainers: await phaseC.listRetainers(ctx, projectId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as { title?: string; monthlyAmount?: number; startDate?: string; endDate?: string | null; billingDay?: number };
+            if (!body.title || typeof body.monthlyAmount !== "number") return json({ ok: false, error: "title and monthlyAmount are required" }, 400);
+            const id = `ret_${crypto.randomUUID()}`;
+            await phaseC.createRetainer(ctx, projectId, { id, title: body.title, monthlyAmount: body.monthlyAmount, startDate: body.startDate, endDate: body.endDate, billingDay: body.billingDay });
+            return json({ ok: true, id }, 201);
+          }
+          if (itemId && request.method === "PATCH") {
+            const body = (await request.json()) as { title?: string; monthlyAmount?: number; status?: string; endDate?: string | null; billingDay?: number };
+            const ok = await phaseC.updateRetainer(ctx, projectId, itemId, body);
+            if (!ok) return json({ ok: false, error: "Retainer not found" }, 404);
+            return json({ ok: true, id: itemId });
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseC.deleteRetainer(ctx, projectId, itemId);
+            if (!ok) return json({ ok: false, error: "Retainer not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+
+        if (subresource === "rate-cards") {
+          if (!itemId && request.method === "GET") return json({ ok: true, rateCards: await phaseC.listRateCards(ctx, projectId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as { profileId?: string; rate?: number; effectiveFrom?: string; notes?: string | null };
+            if (!body.profileId || typeof body.rate !== "number" || !body.effectiveFrom) {
+              return json({ ok: false, error: "profileId, rate, and effectiveFrom are required" }, 400);
+            }
+            const id = `rc_${crypto.randomUUID()}`;
+            await phaseC.upsertRateCard(ctx, projectId, { id, profileId: body.profileId, rate: body.rate, effectiveFrom: body.effectiveFrom, notes: body.notes });
+            return json({ ok: true, id }, 201);
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseC.deleteRateCard(ctx, projectId, itemId);
+            if (!ok) return json({ ok: false, error: "Rate card not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+
+        if (subresource === "po-receipts") {
+          if (request.method === "GET") return json({ ok: true, receipts: await phaseC.listProjectPOReceipts(ctx, projectId) });
+          if (request.method === "POST") {
+            const body = (await request.json()) as { poId?: string; receivedDate?: string; qty?: number; unitPrice?: number; amount?: number; notes?: string };
+            if (!body.poId || typeof body.qty !== "number" || typeof body.amount !== "number") {
+              return json({ ok: false, error: "poId, qty, and amount are required" }, 400);
+            }
+            const id = `por_${crypto.randomUUID()}`;
+            await phaseC.createPOReceipt(ctx, projectId, {
+              id, poId: body.poId, receivedDate: body.receivedDate, qty: body.qty, unitPrice: body.unitPrice ?? 0, amount: body.amount, notes: body.notes,
+            });
+            return json({ ok: true, id }, 201);
+          }
+        }
+
+        if (subresource === "quotes" && request.method === "GET") {
+          return json({ ok: true, quotes: await phaseC.listProjectQuotes(ctx, projectId) });
+        }
+
+        if (subresource === "financial-summary" && request.method === "GET") {
+          return json({ ok: true, summary: await phaseC.getProjectFinancialSummary(ctx, projectId) });
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    const phaseCOrgMatch = url.pathname.match(
+      /^\/api\/orgs\/([^/]+)\/(retainers|invoices|purchase-orders|ra-bills|monthly-statement|vendor-performance|quotes|material-prices)(?:\/([^/]+))?$/
+    );
+    if (phaseCOrgMatch) {
+      const [, orgId, kind, itemId] = phaseCOrgMatch;
+      const tenant = await requireTenantContext(orgId);
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const { ctx } = tenant;
+      const phaseC = new PhaseCParityRepository(env.DB);
+      try {
+        if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS") {
+          assertWriteRole(ctx);
+        }
+        if (kind === "retainers" && request.method === "GET") return json({ ok: true, retainers: await phaseC.listOrgRetainers(ctx, orgId) });
+        if (kind === "invoices" && request.method === "GET") return json({ ok: true, invoices: await phaseC.listOrgInvoices(ctx, orgId) });
+        if (kind === "purchase-orders" && request.method === "GET") return json({ ok: true, purchaseOrders: await phaseC.listOrgPurchaseOrders(ctx, orgId) });
+        if (kind === "ra-bills" && request.method === "GET") return json({ ok: true, raBills: await phaseC.listOrgRaBills(ctx, orgId) });
+        if (kind === "monthly-statement" && request.method === "GET") return json({ ok: true, ...(await phaseC.getOrgMonthlyStatementData(ctx, orgId)) });
+        if (kind === "vendor-performance" && request.method === "GET") {
+          const projectId = url.searchParams.get("project_id") || undefined;
+          return json({ ok: true, performance: await phaseC.listVendorPerformance(ctx, orgId, projectId) });
+        }
+        if (kind === "material-prices" && request.method === "GET") {
+          return json({ ok: true, prices: await phaseC.listMaterialPrices(ctx, orgId) });
+        }
+        if (kind === "quotes") {
+          if (!itemId && request.method === "GET") return json({ ok: true, quotes: await phaseC.listOrgQuotes(ctx, orgId) });
+          if (!itemId && request.method === "POST") {
+            const body = (await request.json()) as {
+              id?: string; projectId?: string | null; ffeEntryId?: string | null; vendorId?: string | null;
+              itemName?: string | null; unitPrice?: number; qty?: number; leadDays?: number | null;
+              validUntil?: string | null; status?: string; notes?: string | null;
+            };
+            const id = await phaseC.upsertQuote(ctx, orgId, {
+              id: body.id, projectId: body.projectId, ffeEntryId: body.ffeEntryId, vendorId: body.vendorId,
+              itemName: body.itemName, unitPrice: body.unitPrice ?? 0, qty: body.qty ?? 1,
+              leadDays: body.leadDays, validUntil: body.validUntil, status: body.status, notes: body.notes,
+            });
+            return json({ ok: true, id }, body.id ? 200 : 201);
+          }
+          if (itemId && request.method === "PATCH") {
+            const body = (await request.json()) as { status?: string };
+            if (!body.status) return json({ ok: false, error: "status is required" }, 400);
+            const ok = await phaseC.setQuoteStatus(ctx, orgId, itemId, body.status);
+            if (!ok) return json({ ok: false, error: "Quote not found" }, 404);
+            return json({ ok: true, id: itemId });
+          }
+          if (itemId && request.method === "DELETE") {
+            const ok = await phaseC.deleteQuote(ctx, orgId, itemId);
+            if (!ok) return json({ ok: false, error: "Quote not found" }, 404);
+            return json({ ok: true, deleted: true });
+          }
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    const vendorPoMatch = url.pathname.match(/^\/api\/vendors\/([^/]+)\/purchase-orders$/);
+    if (vendorPoMatch && request.method === "GET") {
+      const tenant = await requireTenantContext();
+      if ("errorResponse" in tenant) return tenant.errorResponse;
+      const phaseC = new PhaseCParityRepository(env.DB);
+      try {
+        return json({ ok: true, purchaseOrders: await phaseC.listVendorPOs(tenant.ctx, vendorPoMatch[1]) });
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);

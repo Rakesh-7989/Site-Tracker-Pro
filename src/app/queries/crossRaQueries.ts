@@ -9,6 +9,7 @@
 import { listProjectsByType } from "./utilizationQueries";
 import { raNetPayable, type RaBillStatus } from "./financeQueries";
 import type { MemberProjectScope } from "./queries";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const errbox = (e: unknown): Result<never> => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
@@ -59,6 +60,35 @@ export function crossRaRollup(rows: CrossRaBill[]): CrossRaTotals {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgRaBills(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<CrossRaBill[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listOrgRaBills(orgId);
+      if (!res.ok) return errbox(res.error ?? "Failed to load org RA bills");
+      const raw = (res.data?.raBills ?? []) as Array<Record<string, unknown>>;
+      const allowedIds = scope.mode === "member" ? new Set(scope.projectIds) : null;
+      const filtered = allowedIds ? raw.filter((r) => allowedIds.has(String(r.project_id ?? ""))) : raw;
+      return {
+        ok: true,
+        data: filtered.map((r) => {
+          const billAmount = Number(r.bill_amount ?? 0);
+          const retentionPct = Number(r.retention_pct ?? 0);
+          return {
+            id: String(r.id),
+            no: String(r.no ?? ""),
+            subcontractor: r.subcontractor == null ? null : String(r.subcontractor),
+            scope: r.scope == null ? null : String(r.scope),
+            billAmount,
+            retentionPct,
+            paidAmount: Number(r.paid_amount ?? 0),
+            status: asStatus(r.status),
+            billDate: r.bill_date == null ? null : String(r.bill_date),
+            projectId: String(r.project_id ?? ""),
+            projectName: String(r.project_name ?? "—"),
+            projectType: null,
+            netPayable: raNetPayable({ billAmount, retentionPct }),
+          };
+        }),
+      };
+    }
     if (!client) return { ok: true, data: [] };
     const projectsRes = await listProjectsByType(client, orgId, undefined, scope);
     if (!projectsRes.ok) return projectsRes;

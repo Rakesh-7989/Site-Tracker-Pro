@@ -12,6 +12,7 @@ import { QUOTE_WORKFLOW } from "../engines/workflowDefinitions";
 import {
   defineFormSchema, type FormSchema, type FormValues, type FieldOptionGroup,
 } from "../engines/formEngine";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 // ── Schema-driven manual quote form (VNext P2.2) ─────────────────────────────
 export type QuoteFieldName =
@@ -242,6 +243,27 @@ export function scoreQuoteAlone(vendorRating?: number): QuoteScore {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgQuotes(client: any, orgId: string): Promise<Result<ProcurementQuote[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listOrgQuotes(orgId);
+      if (!res.ok) return er(res.error ?? "Failed to load org quotes");
+      return ok(((res.data?.quotes ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        orgId: String(r.org_id ?? orgId),
+        ffeEntryId: r.ffe_entry_id == null ? null : String(r.ffe_entry_id),
+        projectId: r.project_id == null ? null : String(r.project_id),
+        vendorId: r.vendor_id == null ? null : String(r.vendor_id),
+        vendorName: r.vendor_name == null ? null : String(r.vendor_name),
+        itemName: r.item_name == null ? null : String(r.item_name),
+        unitPrice: Number(r.unit_price ?? 0),
+        qty: Number(r.qty ?? 1),
+        leadDays: r.lead_days == null ? null : Number(r.lead_days),
+        validUntil: r.valid_until == null ? null : String(r.valid_until),
+        status: asStatus(r.status),
+        notes: r.notes == null ? null : String(r.notes),
+        createdBy: r.created_by == null ? null : String(r.created_by),
+        createdAt: String(r.created_at ?? ""),
+      })));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("procurement_quotes")
@@ -273,6 +295,27 @@ export async function listOrgQuotes(client: any, orgId: string): Promise<Result<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listProjectQuotes(client: any, projectId: string): Promise<Result<ProcurementQuote[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listProjectQuotes(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load project quotes");
+      return ok(((res.data?.quotes ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        orgId: String(r.org_id ?? ""),
+        ffeEntryId: r.ffe_entry_id == null ? null : String(r.ffe_entry_id),
+        projectId: r.project_id == null ? null : String(r.project_id),
+        vendorId: r.vendor_id == null ? null : String(r.vendor_id),
+        vendorName: r.vendor_name == null ? null : String(r.vendor_name),
+        itemName: r.item_name == null ? null : String(r.item_name),
+        unitPrice: Number(r.unit_price ?? 0),
+        qty: Number(r.qty ?? 1),
+        leadDays: r.lead_days == null ? null : Number(r.lead_days),
+        validUntil: r.valid_until == null ? null : String(r.valid_until),
+        status: asStatus(r.status),
+        notes: r.notes == null ? null : String(r.notes),
+        createdBy: r.created_by == null ? null : String(r.created_by),
+        createdAt: String(r.created_at ?? ""),
+      })));
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("procurement_quotes")
@@ -316,6 +359,23 @@ export async function upsertQuote(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.upsertOrgQuote(input.orgId, {
+        id: input.id ?? undefined,
+        projectId: input.projectId ?? null,
+        ffeEntryId: input.ffeEntryId ?? null,
+        vendorId: input.vendorId ?? null,
+        itemName: input.itemName ?? null,
+        unitPrice: Math.max(0, Number(input.unitPrice) || 0),
+        qty: Math.max(1, Number(input.qty) || 1),
+        leadDays: input.leadDays ?? null,
+        validUntil: input.validUntil ?? null,
+        status: input.status ?? "requested",
+        notes: input.notes ?? null,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to save quote");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       org_id: input.orgId,

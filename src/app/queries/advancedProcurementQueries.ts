@@ -1,6 +1,8 @@
 // SiteTrack Pro — Advanced Procurement queries (v6 Phase 5).
 // 3-way matching, vendor performance scorecards, PO→GRN→Invoice automation.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const er = (e: unknown): Result<never> => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
 const dbe = (e: { message?: string }): Result<never> => ({ ok: false, error: String(e.message ?? e) });
@@ -222,6 +224,11 @@ function mapVendorPerf(r: Record<string, unknown>): VendorPerformance {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listVendorPerformance(client: any, orgId: string, projectId?: string): Promise<Result<VendorPerformance[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listVendorPerformance(orgId, projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load vendor performance");
+      return { ok: true, data: ((res.data?.performance ?? []) as Array<Record<string, unknown>>).map(mapVendorPerf) };
+    }
     if (!client) return { ok: true, data: [] };
     let query = client.from("vendor_performance")
       .select("id, vendor_id, org_id, project_id, total_pos, on_time_deliveries, late_deliveries, partial_deliveries, total_qty_ordered, total_qty_delivered, total_qty_rejected, quality_issues, returns_count, dispute_count, total_amount_ordered, total_amount_delivered, total_amount_invoiced, avg_payment_days, delivery_score, quality_score, financial_score, overall_score, manual_rating, period_start, period_end, computed_at")
@@ -237,6 +244,12 @@ export async function listVendorPerformance(client: any, orgId: string, projectI
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getVendorPerformance(client: any, vendorId: string, orgId: string, projectId?: string): Promise<Result<VendorPerformance | null>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listVendorPerformance(orgId, projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load vendor performance");
+      const rows = ((res.data?.performance ?? []) as Array<Record<string, unknown>>).map(mapVendorPerf);
+      return { ok: true, data: rows.find((r) => r.vendorId === vendorId) ?? null };
+    }
     if (!client) return { ok: true, data: null };
     let query = client.from("vendor_performance")
       .select("id, vendor_id, org_id, project_id, total_pos, on_time_deliveries, late_deliveries, partial_deliveries, total_qty_ordered, total_qty_delivered, total_qty_rejected, quality_issues, returns_count, dispute_count, total_amount_ordered, total_amount_delivered, total_amount_invoiced, avg_payment_days, delivery_score, quality_score, financial_score, overall_score, manual_rating, period_start, period_end, computed_at")
