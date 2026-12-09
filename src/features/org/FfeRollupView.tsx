@@ -14,6 +14,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { PlanGate, useOrgSwitcher, useCan } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
 import { memberProjectScope } from "@/app/queries/queries";
@@ -40,9 +42,9 @@ function FfeRollupInner(): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     if (!activeOrg?.orgId) { setError("No active organization."); setLoading(false); return; }
-    const res = await listOrgFfe(client, activeOrg.orgId, memberProjectScope(session));
+    const res = await listOrgFfe(client as TypedSupabaseClient, activeOrg.orgId, memberProjectScope(session));
     if (res.ok) setProjects(res.data); else setError(res.error);
     setLoading(false);
   }, [activeOrg?.orgId, session]);

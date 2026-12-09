@@ -4,6 +4,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { useOrgSwitcher, useCan } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
 import { memberProjectScope } from "@/app/queries/queries";
@@ -44,12 +46,12 @@ function MonthlyStatementInner(): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     if (!activeOrg?.orgId) { setError("No active organization."); setLoading(false); return; }
     const range = currentMonthRange();
     const monthStart = month ? `${month}-01` : range.from;
     const monthEnd = month ? `${month}-${new Date(Number(month.slice(0,4)), Number(month.slice(5)), 0).getDate()}` : range.to;
-    const res = await listOrgMonthlyStatement(client, activeOrg.orgId, monthStart, monthEnd, memberProjectScope(session));
+    const res = await listOrgMonthlyStatement(client as TypedSupabaseClient, activeOrg.orgId, monthStart, monthEnd, memberProjectScope(session));
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [activeOrg?.orgId, month, session]);

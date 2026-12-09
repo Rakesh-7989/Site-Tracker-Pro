@@ -9,6 +9,8 @@ import { getOrgPurchaseOrders, poTotals, type CrossPO, type POStatus } from "@/a
 import { listPoReceipts, deliveryProgress, type PoReceipt } from "@/app/queries/poReceiptQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 const FILTERS = [{ value: "all", label: "All" }, { value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "delivered", label: "Delivered" }, { value: "cancelled", label: "Cancelled" }];
 const tone = (s: POStatus): "neutral" | "warning" | "info" | "success" | "danger" => (s === "delivered" ? "success" : s === "approved" ? "info" : s === "cancelled" ? "danger" : "warning");
 
@@ -30,8 +32,8 @@ function Inner({ orgId }: { orgId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await getOrgPurchaseOrders(client, orgId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await getOrgPurchaseOrders(client as TypedSupabaseClient, orgId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [orgId]);
   useEffect(() => { void reload(); }, [reload]);
 
@@ -39,8 +41,8 @@ function Inner({ orgId }: { orgId: string }): JSX.Element {
     setReceiptsLoading(p => ({ ...p, [poId]: true }));
     setReceiptsError(p => ({ ...p, [poId]: null }));
     const client = await getClient();
-    if (client) {
-      const res = await listPoReceipts(client, poId);
+    if (client || isCloudflareBackendEnabled()) {
+      const res = await listPoReceipts(client as TypedSupabaseClient, poId);
       if (res.ok) setReceiptsByPo(p => ({ ...p, [poId]: res.data }));
       else setReceiptsError(p => ({ ...p, [poId]: res.error }));
     } else {

@@ -8,6 +8,8 @@ import { listOrgQuotes, upsertQuote, type ProcurementQuote } from "@/app/queries
 import { listVendors, updateVendorProfile, type Vendor } from "@/app/queries/vendorQueries";
 import { useSession } from "@/auth/OrganizationContext";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { useT } from "@/i18n/I18nProvider";
 
 const fmtCur = (n: number) => `₹${(n ?? 0).toLocaleString("en-IN")}`;
@@ -53,12 +55,13 @@ export function VendorPortalView(): JSX.Element {
     if (!orgId) { setLoading(false); return; }
     setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const typedClient = client as unknown as TypedSupabaseClient;
     const [poRes, mpRes, qRes, vRes] = await Promise.all([
-      listVendorPOs(client, ""), // will be filtered after we find my vendor
-      listMaterialPrices(client, session.activeOrgId!),
-      listOrgQuotes(client, orgId),
-      listVendors(client, orgId),
+      listVendorPOs(typedClient, ""), // will be filtered after we find my vendor
+      listMaterialPrices(typedClient, session.activeOrgId!),
+      listOrgQuotes(typedClient, orgId),
+      listVendors(typedClient, orgId),
     ]);
     if (poRes.ok) setPos(poRes.data); else if (poRes.error) setError(poRes.error);
     if (mpRes.ok) setPrices(mpRes.data); else if (mpRes.error) setError(mpRes.error);
@@ -70,8 +73,8 @@ export function VendorPortalView(): JSX.Element {
         setMyVendor(myV);
         // Reload POs with the correct vendorId
         const client2 = await getClient();
-        if (client2) {
-          const poRes2 = await listVendorPOs(client2, myV.id);
+        if (client2 || isCloudflareBackendEnabled()) {
+          const poRes2 = await listVendorPOs(client2 as unknown as TypedSupabaseClient, myV.id);
           if (poRes2.ok) setPos(poRes2.data);
         }
       }
@@ -92,8 +95,8 @@ export function VendorPortalView(): JSX.Element {
     if (!form.itemName.trim()) return;
     setSaving(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setSaving(false); return; }
-    const res = await upsertQuote(client, {
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setSaving(false); return; }
+    const res = await upsertQuote(client as unknown as TypedSupabaseClient, {
       orgId,
       vendorId: myVendor.id,
       itemName: form.itemName.trim(),
@@ -113,8 +116,8 @@ export function VendorPortalView(): JSX.Element {
     if (!myVendor) return;
     setProfileSaving(true); setProfileError(null);
     const client = await getClient();
-    if (!client) { setProfileError("Backend not configured."); setProfileSaving(false); return; }
-    const res = await updateVendorProfile(client, myVendor.id, {
+    if (!client && !isCloudflareBackendEnabled()) { setProfileError("Backend not configured."); setProfileSaving(false); return; }
+    const res = await updateVendorProfile(client as unknown as TypedSupabaseClient, myVendor.id, {
       name: profileForm.name || undefined,
       category: profileForm.category || undefined,
       contact: profileForm.contact || undefined,

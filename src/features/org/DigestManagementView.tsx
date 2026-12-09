@@ -6,6 +6,8 @@ import { useCan, useOrgSwitcher } from "@/auth";
 import { Card, Button, Badge, Spinner, Alert } from "@/components/ui/atoms";
 import { Input, Select } from "@/components/ui/forms";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { useAction } from "@/hooks/useAction";
 import { listDigestSubscriptions, createDigestSubscription, updateDigestSubscription, listDigestDispatches, type DigestSubscription, type DigestLang, type DigestStatus, type DigestDispatch } from "@/app/queries/digestQueries";
 
@@ -28,8 +30,8 @@ export function DigestManagementView(): JSX.Element {
     if (!activeOrg?.orgId) { setSubs([]); setLoading(false); return; }
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listDigestSubscriptions(client, activeOrg.orgId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listDigestSubscriptions(client as TypedSupabaseClient, activeOrg.orgId);
     if (res.ok) setSubs(res.data); else setError(res.error);
     setLoading(false);
   }, [activeOrg?.orgId]);
@@ -53,8 +55,8 @@ export function DigestManagementView(): JSX.Element {
     if (expandedId === id) { setExpandedId(null); return; }
     setExpandedId(id); setDispLoading(true);
     const client = await getClient();
-    if (client) {
-      const res = await listDigestDispatches(client, id);
+    if (client || isCloudflareBackendEnabled()) {
+      const res = await listDigestDispatches(client as TypedSupabaseClient, id);
       if (res.ok) setDispatches(res.data); else setDispatches([]);
     }
     setDispLoading(false);

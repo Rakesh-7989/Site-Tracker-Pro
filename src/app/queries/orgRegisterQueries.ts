@@ -3,6 +3,7 @@
 import type { CompanySegment } from "@/auth";
 import type { BillingPeriod } from "@/features/marketing/plans";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { getSupabaseClient } from "../../lib/supabase/supabase";
 
 export type RegisterPlan = "basic" | "pro" | "business";
@@ -36,8 +37,18 @@ export async function registerOrg(
 ): Promise<RegisterResult> {
   try {
      
+    if (!injectedClient && isCloudflareBackendEnabled()) {
+      return { ok: false, error: "Self-service registration is not available in Cloudflare mode." };
+    }
     const client = injectedClient ?? (await getClient());
-    if (!client) return { ok: false, error: "Backend not configured." };
+    if (!client) {
+      return {
+        ok: false,
+        error: isCloudflareBackendEnabled()
+          ? "Self-service registration is not available in Cloudflare mode."
+          : "Backend not configured.",
+      };
+    }
     const { data, error } = await client.functions.invoke("register_org", { body: input });
     if (error) {
       try {
@@ -64,8 +75,18 @@ export async function resendConfirmation(
 ): Promise<ResendResult> {
   try {
      
+    if (!injectedClient && isCloudflareBackendEnabled()) {
+      return { ok: false, error: "Confirmation email resend is not available in Cloudflare mode." };
+    }
     const client = injectedClient ?? (await getClient());
-    if (!client) return { ok: false, error: "Backend not configured." };
+    if (!client) {
+      return {
+        ok: false,
+        error: isCloudflareBackendEnabled()
+          ? "Confirmation email resend is not available in Cloudflare mode."
+          : "Backend not configured.",
+      };
+    }
     const { data, error } = await client.functions.invoke("resend_confirmation", { body: { email } });
     if (error) {
       try {

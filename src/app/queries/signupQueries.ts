@@ -44,7 +44,14 @@ export async function submitSignupRequest(
       return { ok: true };
     }
     const client = injectedClient ?? (await getClient());
-    if (!client) return { ok: false, error: "Backend not configured." };
+    if (!client) {
+      return {
+        ok: false,
+        error: isCloudflareBackendEnabled()
+          ? "Could not submit your request."
+          : "Backend not configured.",
+      };
+    }
     const { data, error } = await client.functions.invoke("submit_signup_request", { body: input });
     if (error) {
       // The EF returns a JSON error body on 4xx; surface its friendly message.

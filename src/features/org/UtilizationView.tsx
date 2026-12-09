@@ -11,6 +11,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { PlanGate, useOrgSwitcher, useCan } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
 import { memberProjectScope } from "@/app/queries/queries";
@@ -41,9 +43,9 @@ function UtilizationInner(): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     if (!activeOrg?.orgId) { setError("No active organization."); setLoading(false); return; }
-    const res = await getOrgUtilization(client, activeOrg.orgId, memberProjectScope(session));
+    const res = await getOrgUtilization(client as unknown as TypedSupabaseClient, activeOrg.orgId, memberProjectScope(session));
     if (res.ok) setRows(res.data); else setError(res.error);
     setLoading(false);
   }, [activeOrg?.orgId, session]);
@@ -51,8 +53,8 @@ function UtilizationInner(): JSX.Element {
   const reloadPhase = useCallback(async (projectId: string) => {
     setPhaseLoading(true);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setPhaseLoading(false); return; }
-    const phaseRes = await getProjectUtilizationByPhase(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setPhaseLoading(false); return; }
+    const phaseRes = await getProjectUtilizationByPhase(client as unknown as TypedSupabaseClient, projectId);
     if (phaseRes.ok) setPhases(phaseRes.data); else setError(phaseRes.error);
     setPhaseLoading(false);
   }, []);

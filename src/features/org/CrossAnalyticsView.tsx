@@ -11,6 +11,8 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { fmtRupees } from "@/app/queries/financeQueries";
 import { getExecDashboard, type ProjectKPIs, type ExecDashboard, type CashFlowForecastRow } from "@/app/queries/crossAnalyticsQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { useAction } from "@/hooks/useAction";
 
 const HEALTH_TONE: Record<"green" | "amber" | "red", "success" | "warning" | "neutral"> = {
@@ -38,8 +40,8 @@ export function CrossAnalyticsView(): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await getExecDashboard(client, ctx.orgId ?? "", memberProjectScope(session));
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await getExecDashboard(client as TypedSupabaseClient, ctx.orgId ?? "", memberProjectScope(session));
     if (res.ok) setDashboard(res.data); else setError(res.error);
     setLoading(false);
   }, [ctx.orgId, session]);

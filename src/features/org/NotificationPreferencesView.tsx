@@ -15,6 +15,8 @@ import {
   type PrefRole,
 } from "@/lib/integrations/notificationPrefs";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import {
   getWebPushSubscription,
   subscribeToWebPush,
@@ -102,13 +104,13 @@ export function NotificationPreferencesView({ onClose }: { onClose?: () => void 
     setPushError(null);
     try {
       const client = await getClient();
-      if (!client) {
+      if (!client && !isCloudflareBackendEnabled()) {
         setPushError("Backend not configured.");
         return;
       }
       const res = pushEnabled
-        ? await unsubscribeWebPush(client)
-        : await subscribeToWebPush(client);
+        ? await unsubscribeWebPush(client as unknown as TypedSupabaseClient)
+        : await subscribeToWebPush(client as unknown as TypedSupabaseClient);
       if (res.ok) {
         setPushEnabled(!pushEnabled);
       } else {

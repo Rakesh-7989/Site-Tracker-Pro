@@ -13,6 +13,8 @@ import { getIntegrationStatus, saveProvider, clearProvider, PROVIDERS, SECRET_FI
 import { useAction } from "@/hooks/useAction";
 
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 export function OrgIntegrationsView(): JSX.Element {
   const { session } = useAuth();
   const { activeOrg } = useOrgSwitcher();
@@ -65,8 +67,8 @@ function Inner({ orgId, userId }: { orgId: string; userId: string }): JSX.Elemen
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await getIntegrationStatus(client, orgId); if (res.ok) setStatus(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await getIntegrationStatus(client as unknown as TypedSupabaseClient, orgId); if (res.ok) setStatus(res.data); else setError(res.error); setLoading(false);
   }, [orgId]);
   useEffect(() => { void reload(); }, [reload]);
 

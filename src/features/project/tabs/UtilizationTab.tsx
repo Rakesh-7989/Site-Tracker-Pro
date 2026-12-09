@@ -11,6 +11,8 @@
 
 import { useEffect, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { Card, Alert } from "@/components/ui/atoms";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { fmtRupees } from "@/app/queries/financeQueries";
@@ -28,8 +30,8 @@ export function UtilizationTab({ projectId }: { projectId: string }): JSX.Elemen
     void (async () => {
       setLoading(true); setError(null);
       const client = await getClient();
-      if (!client) { setError("Backend not configured."); setLoading(false); return; }
-      const res = await getProjectUtilizationByPhase(client, projectId);
+      if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+      const res = await getProjectUtilizationByPhase(client as TypedSupabaseClient, projectId);
       if (!alive) return;
       if (res.ok) setRows(res.data); else setError(res.error ?? "Failed to load utilization.");
       setLoading(false);

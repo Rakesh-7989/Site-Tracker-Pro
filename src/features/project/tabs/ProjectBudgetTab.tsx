@@ -9,6 +9,8 @@ import { DataTable } from "@/components/ui/DataTable";
 import { fmtRupees } from "@/app/queries/financeQueries";
 import { listBudgetChanges, createBudgetChange, approveBudgetChange, computeBudgetImpact, type BudgetChange, type BudgetChangeType, type BudgetCategory, type BudgetImpact } from "@/app/queries/projectFinancialQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 
 const CHANGE_TYPES: BudgetChangeType[] = ["increase", "decrease", "reallocate", "contingency_use"];
@@ -33,8 +35,8 @@ export function ProjectBudgetView({ projectId }: { projectId: string }): JSX.Ele
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listBudgetChanges(client, projectId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listBudgetChanges(client as TypedSupabaseClient, projectId);
     if (res.ok) { setChanges(res.data); setImpact(computeBudgetImpact(res.data)); }
     else setError(res.error);
     setLoading(false);
@@ -84,8 +86,8 @@ export function ProjectBudgetView({ projectId }: { projectId: string }): JSX.Ele
 
   const handleCreate = async () => {
     if (!formReason.trim() || !Number.isFinite(Number(formAmount)) || Number(formAmount) <= 0) return;
-    const client = await getClient(); if (!client) return;
-    const res = await createBudgetChange(client, {
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await createBudgetChange(client as TypedSupabaseClient, {
       projectId, changeType: formType, category: formCategory,
       amount: Number(formAmount), fromCategory: formType === "reallocate" ? formFromCategory : undefined,
       reason: formReason.trim(),
@@ -94,8 +96,8 @@ export function ProjectBudgetView({ projectId }: { projectId: string }): JSX.Ele
   };
 
   const handleApprove = async (id: string, approved: boolean) => {
-    const client = await getClient(); if (!client) return;
-    const res = await approveBudgetChange(client, id, approved);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await approveBudgetChange(client as TypedSupabaseClient, id, approved);
     if (res.ok) void reload(); else setError(res.error);
   };
 
