@@ -71,3 +71,20 @@ export function assertWriteRole(
   }
 }
 
+/**
+ * Ensures the authenticated user is a platform-level administrator (`is_platform_admin = 1`).
+ */
+export async function assertPlatformAdmin(
+  db: D1Database,
+  userId: string
+): Promise<void> {
+  const user = await db
+    .prepare(`SELECT is_platform_admin FROM users WHERE id = ?`)
+    .bind(userId)
+    .first<{ is_platform_admin: number | null }>();
+
+  if (!user || user.is_platform_admin !== 1) {
+    throw new TenantSecurityError("Forbidden: Platform admin access required.");
+  }
+}
+

@@ -1294,4 +1294,106 @@ export class Phase8SiteControlsRepository {
     const res = await this.db.prepare(deleteQueries[level]).bind(nodeId, projectId).run();
     return (res.meta?.changes ?? 0) > 0;
   }
+
+  // ── PLATFORM ADMIN ──────────────────────────────────────────────────────────
+
+  async listPlatformOverview() {
+    const [orgCountRow, userCountRow, projectCountRow, pendingSignupRow, revenueRow, planRows] =
+      await Promise.all([
+        this.db.prepare(`SELECT COUNT(*) AS count FROM organizations`).first<{ count: number }>(),
+        this.db.prepare(`SELECT COUNT(*) AS count FROM users`).first<{ count: number }>(),
+        this.db.prepare(`SELECT COUNT(*) AS count FROM projects`).first<{ count: number }>(),
+        this.db
+          .prepare(`SELECT COUNT(*) AS count FROM signup_requests WHERE status = 'pending'`)
+          .first<{ count: number }>(),
+        this.db
+          .prepare(`SELECT COALESCE(SUM(amount_paise), 0) AS total FROM plan_payments WHERE status = 'paid'`)
+          .first<{ total: number }>(),
+        this.db
+          .prepare(
+            `SELECT COALESCE(plan, 'basic') AS plan, COUNT(*) AS count
+             FROM organizations
+             GROUP BY COALESCE(plan, 'basic')`
+          )
+          .all<{ plan: string; count: number }>(),
+      ]);
+
+    return {
+      totalOrgs: orgCountRow?.count ?? 0,
+      totalUsers: userCountRow?.count ?? 0,
+      totalProjects: projectCountRow?.count ?? 0,
+      pendingSignups: pendingSignupRow?.count ?? 0,
+      paidRevenuePaise: revenueRow?.total ?? 0,
+      orgsByPlan: planRows.results || [],
+    };
+  }
+
+  async listPlatformOrgs(limit = 100) {
+    const safeLimit = Math.max(1, Math.min(500, Math.trunc(limit)));
+    const { results } = await this.db
+      .prepare(
+        `SELECT
+           o.id,
+           o.slug,
+           o.name,
+           o.plan,
+           o.org_type,
+           o.contact_email,
+           o.billing_period,
+           o.subdomain,
+           o.created_at,
+           o.updated_at,
+           (SELECT COUNT(*) FROM org_members om WHERE om.org_id = o.id AND om.status = 'active') AS member_count,
+           (SELECT COUNT(*) FROM projects p WHERE p.org_id = o.id) AS project_count
+         FROM organizations o
+         ORDER BY o.created_at DESC
+         LIMIT ?`
+      )
+      .bind(safeLimit)
+      .all();
+    return results || [];
+  }
+
+  async listPlatformSignupRequests(status?: string) {
+    const trimmedStatus = status?.trim();
+    if (trimmedStatus) {
+      const { results } = await this.db
+        .prepare(
+          `SELECT id, firm_name, contact_name, email, phone, plan, message, status, review_notes, reviewed_by, reviewed_at, created_org_id, created_at
+           FROM signup_requests
+           WHERE status = ?
+           ORDER BY created_at DESC`
+        )
+        .bind(trimmedStatus)
+        .all();
+      return results || [];
+    }
+
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, firm_name, contact_name, email, phone, plan, message, status, review_notes, reviewed_by, reviewed_at, created_org_id, created_at
+         FROM signup_requests
+         ORDER BY created_at DESC`
+      )
+      .all();
+    return results || [];
+  }
+
+  async reviewPlatformSignupRequest(
+    requestId: string,
+    decision: "approved" | "rejected",
+    reviewerId: string
+  ): Promise<boolean> {
+    const res = await this.db
+      .prepare(
+        `UPDATE signup_requests
+         SET status = ?,
+             reviewed_by = ?,
+             reviewed_at = datetime('now')
+         WHERE id = ? AND status = 'pending'`
+      )
+      .bind(decision, reviewerId, requestId)
+      .run();
+    return (res.meta?.changes ?? 0) > 0;
+  }
 }

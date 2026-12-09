@@ -2,6 +2,8 @@
 // table directly (RLS = superadmin); approve/reject go through the
 // review_signup_request Edge Function (creates org + invite on approve).
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type SAResult<T> = { ok: true; data: T } | { ok: false; error: string };
 export type SignupStatus = "pending" | "approved" | "rejected";
 export interface SignupRequestRow {
@@ -29,6 +31,45 @@ const asStatus = (v: unknown): SignupStatus => (["pending", "approved", "rejecte
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listSignupRequests(client: any, status?: SignupStatus): Promise<SAResult<SignupRequestRow[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listPlatformSignupRequests(status);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load signup requests." };
+      return {
+        ok: true,
+        data: (res.data?.requests ?? []).map((raw) => {
+          const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+          const payStatus = String(r.paymentStatus ?? r.payment_status ?? "unpaid");
+          const rawPhone = r.phone;
+          const rawMessage = r.message;
+          const rawNotes = r.reviewNotes ?? r.review_notes;
+          const rawReviewedAt = r.reviewedAt ?? r.reviewed_at;
+          const rawCreatedOrgId = r.createdOrgId ?? r.created_org_id;
+          const rawAssignedStaffId = r.assignedStaffId ?? r.assigned_staff_id;
+          const rawPaymentRef = r.paymentRef ?? r.payment_ref;
+          const rawPaidAt = r.paidAt ?? r.paid_at;
+          const rawPaidBy = r.paidBy ?? r.paid_by;
+          return {
+            id: String(r.id ?? ""),
+            firmName: String(r.firmName ?? r.firm_name ?? ""),
+            contactName: String(r.contactName ?? r.contact_name ?? ""),
+            email: String(r.email ?? ""),
+            phone: rawPhone == null ? null : String(rawPhone),
+            plan: String(r.plan ?? "basic"),
+            message: rawMessage == null ? null : String(rawMessage),
+            status: asStatus(r.status),
+            reviewNotes: rawNotes == null ? null : String(rawNotes),
+            reviewedAt: rawReviewedAt == null ? null : String(rawReviewedAt),
+            createdOrgId: rawCreatedOrgId == null ? null : String(rawCreatedOrgId),
+            assignedStaffId: rawAssignedStaffId == null ? null : String(rawAssignedStaffId),
+            paymentStatus: (["unpaid", "paid", "waived"].includes(payStatus) ? payStatus : "unpaid") as "unpaid" | "paid" | "waived",
+            paymentRef: rawPaymentRef == null ? null : String(rawPaymentRef),
+            paidAt: rawPaidAt == null ? null : String(rawPaidAt),
+            paidBy: rawPaidBy == null ? null : String(rawPaidBy),
+            createdAt: String(r.createdAt ?? r.created_at ?? ""),
+          };
+        }),
+      };
+    }
     let q = client.from("signup_requests").select("id, firm_name, contact_name, email, phone, plan, message, status, review_notes, reviewed_at, created_org_id, assigned_staff_id, payment_status, payment_ref, paid_at, paid_by, created_at").order("created_at", { ascending: false });
     if (status) q = q.eq("status", status);
     // Scale guard: never pull an unbounded set into the admin table (mig 107 audit).
@@ -55,6 +96,11 @@ export async function listSignupRequests(client: any, status?: SignupStatus): Pr
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function pendingSignupCount(client: any): Promise<number> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listPlatformSignupRequests("pending");
+      if (!res.ok) return 0;
+      return (res.data?.requests ?? []).length;
+    }
     const { data, error } = await client.rpc("pending_signup_count");
     if (error) return 0;
     return Number(data) || 0;
@@ -65,6 +111,11 @@ export interface ReviewResult { ok: true; orgId?: string; emailSent?: boolean; e
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function reviewSignupRequest(client: any, requestId: string, action: "approve" | "reject", notes?: string): Promise<SAResult<ReviewResult>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.reviewPlatformSignupRequest(requestId, action);
+      if (!res.ok) return { ok: false, error: res.error || "Review failed." };
+      return { ok: true, data: { ok: true } };
+    }
     const { data, error } = await client.functions.invoke("review_signup_request", { body: { requestId, action, notes } });
     if (error) {
       try {

@@ -2,6 +2,7 @@
 // migration 80 RPCs (platform_orgs / platform_users), both gated is_superadmin.
 
 import { planSupportsCustomRoles } from "@/auth/planRoleMatrix";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type PResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -100,6 +101,30 @@ export async function setOrgPlan(client: any, orgId: string, plan: string): Prom
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listPlatformOrgs(client: any, opts: PageOpts = {}): Promise<PResult<PlatformOrg[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listPlatformOrgs(opts.limit ?? ADMIN_PAGE_SIZE);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load platform orgs." };
+      let rows = (res.data?.orgs ?? []).map((raw) => {
+        const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+        return {
+          id: String(r.id ?? ""),
+          name: String(r.name ?? ""),
+          slug: String(r.slug ?? ""),
+          plan: String(r.plan ?? "basic"),
+          memberCount: num(r.memberCount ?? r.member_count),
+          projectCount: num(r.projectCount ?? r.project_count),
+          createdAt: String(r.createdAt ?? r.created_at ?? ""),
+        };
+      });
+      const q = opts.search?.trim().toLowerCase();
+      if (q) {
+        rows = rows.filter((o) => o.name.toLowerCase().includes(q) || o.slug.toLowerCase().includes(q));
+      }
+      if (opts.offset && opts.offset > 0) {
+        rows = rows.slice(opts.offset);
+      }
+      return { ok: true, data: rows };
+    }
     const { data, error } = await client.rpc("platform_orgs", { p_limit: opts.limit ?? ADMIN_PAGE_SIZE, p_offset: opts.offset ?? 0, p_search: opts.search?.trim() || null });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: ((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -135,6 +160,27 @@ export interface PlatformStats {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getPlatformStats(client: any): Promise<PResult<PlatformStats | null>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.getPlatformOverview();
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load platform stats." };
+      const r = res.data?.overview as Record<string, unknown> | undefined;
+      if (!r) return { ok: true, data: null };
+      const plans: Record<string, number> = {};
+      const pr = (r.plans ?? r.planCounts ?? r.plan_counts ?? {}) as Record<string, unknown>;
+      for (const k of Object.keys(pr)) plans[k] = num(pr[k]);
+      return {
+        ok: true,
+        data: {
+          orgCount: num(r.orgCount ?? r.org_count ?? r.orgs),
+          userCount: num(r.userCount ?? r.user_count ?? r.users),
+          projectCount: num(r.projectCount ?? r.project_count ?? r.projects),
+          staffCount: num(r.staffCount ?? r.staff_count ?? r.staff),
+          pendingSignups: num(r.pendingSignups ?? r.pending_signups),
+          approvedSignups: num(r.approvedSignups ?? r.approved_signups),
+          plans,
+        },
+      };
+    }
     const { data, error } = await client.rpc("platform_stats");
     if (error) return { ok: false, error: String(error.message ?? error) };
     if (!data) return { ok: true, data: null };

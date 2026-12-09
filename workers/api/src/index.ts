@@ -7,7 +7,7 @@
 import { hashPassword, verifyPassword, signJwt, verifyJwt } from "./services/authService";
 import { mintRazorpayPaymentLink, verifyRazorpaySignature } from "./services/paymentService";
 import { uploadToR2, getFromR2, deleteFromR2 } from "./services/storageService";
-import { assertTenantContext, assertWriteRole, TenantSecurityError, type SecurityContext } from "./middleware/tenant";
+import { assertPlatformAdmin, assertTenantContext, assertWriteRole, TenantSecurityError, type SecurityContext } from "./middleware/tenant";
 import {
   checkAuthRateLimit,
   consumeOneTimeToken,
@@ -60,6 +60,8 @@ export interface Env {
   RAZORPAY_WEBHOOK_SECRET?: string;
   RESEND_WEBHOOK_SECRET?: string;
   EMAIL?: SendEmail;
+  ANTHROPIC_API_KEY?: string;
+  OPENAI_API_KEY?: string;
 }
 
 async function sendTransactionalEmail(
@@ -2391,6 +2393,121 @@ export default {
         }
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // ── PLATFORM ADMIN ROUTES ────────────────────────────────────────────────
+
+    if (url.pathname.startsWith("/api/platform/")) {
+      const auth = await authenticateRequest(request);
+      if (!auth) {
+        return json({ ok: false, error: "authentication required" }, 401);
+      }
+      try {
+        await assertPlatformAdmin(env.DB, auth.sub);
+        const platformRepo = new Phase8SiteControlsRepository(env.DB);
+
+        if (url.pathname === "/api/platform/overview" && request.method === "GET") {
+          const overview = await platformRepo.listPlatformOverview();
+          return json({ ok: true, overview });
+        }
+
+        if (url.pathname === "/api/platform/orgs" && request.method === "GET") {
+          const rawLimit = Number(url.searchParams.get("limit") || "100");
+          const orgs = await platformRepo.listPlatformOrgs(Number.isFinite(rawLimit) ? rawLimit : 100);
+          return json({ ok: true, orgs });
+        }
+
+        if (url.pathname === "/api/platform/signup-requests" && request.method === "GET") {
+          const status = url.searchParams.get("status") || undefined;
+          const requests = await platformRepo.listPlatformSignupRequests(status);
+          return json({ ok: true, requests });
+        }
+
+        const signupReviewMatch = url.pathname.match(/^\/api\/platform\/signup-requests\/([^/]+)\/(approve|reject)$/);
+        if (signupReviewMatch && request.method === "POST") {
+          const [, requestId, action] = signupReviewMatch;
+          const decision = action === "approve" ? "approved" : "rejected";
+          const updated = await platformRepo.reviewPlatformSignupRequest(requestId, decision, auth.sub);
+          if (!updated) {
+            return json({ ok: false, error: "Signup request not found or already reviewed" }, 404);
+          }
+          return json({ ok: true, id: requestId, status: decision });
+        }
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    // ── AI INSIGHT PROXY ─────────────────────────────────────────────────────
+
+    if (url.pathname === "/api/ai/insight" && request.method === "POST") {
+      const resolved = await requireTenantContext();
+      if ("errorResponse" in resolved) return resolved.errorResponse;
+      const body = await parseJsonBody<{ prompt?: string; system?: string }>(request);
+      if (!body || typeof body.prompt !== "string" || !body.prompt.trim()) {
+        return json({ ok: false, error: "prompt is required" }, 400);
+      }
+      const prompt = body.prompt.trim();
+      const systemPrompt =
+        typeof body.system === "string" && body.system.trim()
+          ? body.system.trim()
+          : "You are a concise construction and real-estate project operations assistant for SiteTrack Pro.";
+
+      try {
+        if (env.ANTHROPIC_API_KEY) {
+          const aiRes = await fetch("https://api.anthropic.com/v1/messages", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-api-key": env.ANTHROPIC_API_KEY,
+              "anthropic-version": "2023-06-01",
+            },
+            body: JSON.stringify({
+              model: "claude-3-5-haiku-latest",
+              max_tokens: 1024,
+              system: systemPrompt,
+              messages: [{ role: "user", content: prompt }],
+            }),
+          });
+          if (!aiRes.ok) {
+            const errText = await aiRes.text();
+            return json({ ok: false, error: `Anthropic API error (${aiRes.status}): ${errText.slice(0, 300)}` }, 502);
+          }
+          const data = (await aiRes.json()) as { content?: Array<{ type?: string; text?: string }> };
+          const text = data.content?.find((c) => c.type === "text")?.text || "";
+          return json({ ok: true, provider: "anthropic", insight: text });
+        }
+
+        if (env.OPENAI_API_KEY) {
+          const aiRes = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+            },
+            body: JSON.stringify({
+              model: "gpt-4o-mini",
+              max_tokens: 1024,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: prompt },
+              ],
+            }),
+          });
+          if (!aiRes.ok) {
+            const errText = await aiRes.text();
+            return json({ ok: false, error: `OpenAI API error (${aiRes.status}): ${errText.slice(0, 300)}` }, 502);
+          }
+          const data = (await aiRes.json()) as { choices?: Array<{ message?: { content?: string } }> };
+          const text = data.choices?.[0]?.message?.content || "";
+          return json({ ok: true, provider: "openai", insight: text });
+        }
+
+        return json({ ok: false, error: "AI provider key not configured on server" }, 503);
+      } catch (err) {
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
       }
     }

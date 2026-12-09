@@ -726,5 +726,24 @@ export const cloudflareApi = {
       method: "DELETE",
       orgId,
     }),
+
+  getPlatformOverview: () =>
+    cfRequest<{ overview: Record<string, unknown> }>("/platform/overview"),
+  listPlatformOrgs: (limit = 100) =>
+    cfRequest<{ orgs: unknown[] }>(`/platform/orgs?limit=${encodeURIComponent(String(limit))}`),
+  listPlatformSignupRequests: (status?: string) =>
+    cfRequest<{ requests: unknown[] }>(
+      `/platform/signup-requests${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+    ),
+  reviewPlatformSignupRequest: (id: string, decision: "approve" | "reject") =>
+    cfRequest<{ updated: boolean }>(`/platform/signup-requests/${id}/${decision}`, {
+      method: "POST",
+    }),
+  fetchAiInsight: (prompt: string, system?: string, orgId?: string) =>
+    cfRequest<{ text: string; provider: string }>("/ai/insight", {
+      method: "POST",
+      orgId,
+      body: { prompt, system },
+    }),
 };
 
