@@ -1,5 +1,6 @@
 // SiteTrack Pro — share-link queries (public/read-only project data).
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import type { ConstructionIndustry } from "@/auth";
 
 export interface ShareProjectData {
@@ -50,6 +51,13 @@ export type ShareDataResult =
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getShareData(client: any, projectId: string): Promise<ShareDataResult> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      // A bare project id is not a public grant. This legacy route requires
+      // a matching client session. Anonymous recipients use /share-link/:token.
+      type Bundle = Omit<Extract<ShareDataResult, { ok: true }>, "ok">;
+      const result = await cloudflareApi.action<Bundle>("reviews", "getClientShareData", { projectId });
+      return result.ok ? { ok: true, ...result.data } : result;
+    }
     const [projectRes, milestonesRes, updatesRes, drawingsRes] = await Promise.all([
       client
         .from("projects")

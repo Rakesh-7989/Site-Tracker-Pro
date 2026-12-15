@@ -80,16 +80,8 @@ export async function createTask(
   input: { projectId: string; title: string; assigneeName?: string; dueDate?: string | null; priority?: TaskPriority },
 ): Promise<TQResult<{ id: string }>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.createTask(input.projectId, {
-        title: input.title,
-        dueDate: input.dueDate ?? undefined,
-        priority: input.priority,
-      });
-      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create task" };
-      return { ok: true, data: { id: String(cf.data.id) } };
-    }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("site", "createTask", input);
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("tasks").insert({
       project_id: input.projectId,
       title: input.title,
@@ -114,11 +106,12 @@ export async function setTaskStatus(
 ): Promise<TQResult<{ ok: true }>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.updateTaskStatus(opts?.projectId ?? "", id, toCfTaskStatus(status));
-      if (!cf.ok) return { ok: false, error: cf.error || "Failed to update task status" };
-      return { ok: true, data: { ok: true } };
+      const result = await cloudflareApi.action<{ ok: true } | { conflict: true }>("site", "status", { table: "tasks", id, status: toCfTaskStatus(status), ...opts });
+      if (!result.ok) return result;
+      if ("conflict" in result.data) return versionedUpdateOutcome({ data: [], error: null }, opts?.expectedVersion);
+      return { ok: true, data: result.data };
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const q = client.from("tasks").update({ status }).eq("id", id);
     const guarded = opts?.expectedVersion != null;
     if (guarded) q.eq("version", opts.expectedVersion);
@@ -132,12 +125,8 @@ export async function setTaskStatus(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteTask(client: any, id: string, projectId?: string): Promise<TQResult<{ ok: true }>> {
   try {
-    if (isCloudflareBackendEnabled() && projectId) {
-      const cf = await cloudflareApi.deleteTask(projectId, id);
-      if (!cf.ok) return { ok: false, error: cf.error || "Failed to delete task" };
-      return { ok: true, data: { ok: true } };
-    }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "delete", { table: "tasks", id, projectId });
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { error } = await client.from("tasks").delete().eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

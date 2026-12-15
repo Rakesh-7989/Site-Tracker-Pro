@@ -1,3 +1,4 @@
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 // SiteTrack Pro — v3 role-aware sidebar.
 import { getClient } from "@/lib/supabase/supabase";
 //
@@ -42,7 +43,7 @@ export function Sidebar({ mobileOpen, onClose, sidebarRef }: { mobileOpen: boole
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const client = await getClient(); if (!client) return;
+      const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
       const [p, u] = await Promise.all([isSuper ? pendingSignupCount(client) : Promise.resolve(0), unreadCount(client)]);
       if (alive) { setPending(p); setUnread(u); }
     })();

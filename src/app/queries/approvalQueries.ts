@@ -50,6 +50,7 @@ export interface ApprovalDrawing {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listApprovalDrawings(client: any, projectId: string): Promise<Result<ApprovalDrawing[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "listApprovalDrawings", { projectId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("drawings")
@@ -82,6 +83,7 @@ export async function listApprovalDrawings(client: any, projectId: string): Prom
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function requestApproval(client: any, drawingId: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "requestApproval", { drawingId });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("drawings").update({ approval_status: "pending" }).eq("id", drawingId);
     if (error) return dbe(error);
@@ -93,6 +95,7 @@ export async function requestApproval(client: any, drawingId: string): Promise<R
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function approveDrawing(client: any, input: { drawingId: string; approvedBy: string; signature: string | null }): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "approveDrawing", input);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("drawings").update({
       approval_status: "approved",
@@ -109,6 +112,7 @@ export async function approveDrawing(client: any, input: { drawingId: string; ap
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function rejectDrawing(client: any, drawingId: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "rejectDrawing", { drawingId });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("drawings").update({ approval_status: "rejected" }).eq("id", drawingId);
     if (error) return dbe(error);
@@ -120,6 +124,7 @@ export async function rejectDrawing(client: any, drawingId: string): Promise<Res
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function lockDrawing(client: any, drawingId: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "lockDrawing", { drawingId });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("drawings").update({ approval_status: "locked" }).eq("id", drawingId);
     if (error) return dbe(error);
@@ -139,6 +144,7 @@ export async function createRevision(client: any, input: {
   changeNote: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "createRevision", input);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.from("drawings").insert({
       project_id: input.projectId,
@@ -238,6 +244,7 @@ export interface DrawingComment {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listDrawingComments(client: any, drawingId: string): Promise<Result<DrawingComment[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "listDrawingComments", { drawingId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("drawing_comments")
@@ -272,6 +279,7 @@ export async function addDrawingComment(client: any, input: {
   parentId?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "addDrawingComment", input);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.from("drawing_comments").insert({
       drawing_id: input.drawingId,
@@ -290,6 +298,7 @@ export async function addDrawingComment(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setCommentStatus(client: any, commentId: string, status: CommentStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "setCommentStatus", { commentId, status });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const patch: Record<string, unknown> = { status };
     if (status === "resolved" || status === "closed") patch.resolved_at = new Date().toISOString();
@@ -303,6 +312,7 @@ export async function setCommentStatus(client: any, commentId: string, status: C
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteDrawingComment(client: any, commentId: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "deleteDrawingComment", { commentId });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("drawing_comments").delete().eq("id", commentId);
     if (error) return dbe(error);
@@ -401,16 +411,7 @@ export async function createShareLink(client: any, input: {
   needOtp?: boolean;
 }): Promise<Result<{ id: string; token: string; otp: string | null }>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.createShareLink(input.projectId, {
-        label: input.label ?? undefined,
-        allowDownload: input.allowDownload,
-        expiresAt: input.expiresAt ?? undefined,
-        maxViews: input.maxViews ?? undefined,
-      });
-      if (!res.ok) return er(res.error ?? "Failed to create share link");
-      return ok({ id: String(res.data?.id ?? ""), token: String(res.data?.token ?? ""), otp: null });
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "createShareLink", input);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.rpc("create_share_link", {
       p_project_id: input.projectId,
@@ -437,6 +438,7 @@ export async function updateShareLink(client: any, id: string, patch: {
   maxViews?: number | null;
 }): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "updateShareLink", { id, ...patch });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("share_links").update({
       label: patch.label ?? null,
@@ -453,6 +455,7 @@ export async function updateShareLink(client: any, id: string, patch: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setShareLinkRevoked(client: any, id: string, revoked: boolean): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "setShareLinkRevoked", { id, revoked });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("share_links").update({ revoked_at: revoked ? new Date().toISOString() : null }).eq("id", id);
     if (error) return dbe(error);
@@ -546,6 +549,7 @@ export interface ShareLinkGate {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function validateShareLink(client: any, token: string): Promise<Result<ShareLinkGate>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.publicReviews("validateShareLink", { token });
     if (!client) return { ok: true, data: { valid: false, reason: "migrated", projectId: null, label: null, allowDownload: false, expiresAt: null, revokedAt: null, views: 0, maxViews: null, requiresPassword: false, requiresOtp: false } };
     const { data, error } = await client.rpc("validate_share_link", { p_token: token });
     if (error) return dbe(error);
@@ -571,6 +575,7 @@ export async function validateShareLink(client: any, token: string): Promise<Res
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function fetchSharePayload(client: any, input: { token: string; password?: string | null; otp?: string | null }): Promise<Result<unknown>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.publicReviews("fetchSharePayload", input);
     if (!client) return { ok: true, data: null };
     const { data, error } = await client.rpc("share_project_payload", {
       p_token: input.token,
@@ -587,6 +592,7 @@ export async function fetchSharePayload(client: any, input: { token: string; pas
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function approveViaShareLink(client: any, input: {
   token: string;
+  grant?: string;
   password?: string | null;
   otp?: string | null;
   drawingId: string;
@@ -595,6 +601,7 @@ export async function approveViaShareLink(client: any, input: {
   approverName?: string | null;
 }): Promise<Result<{ drawingId: string; newStatus: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.publicReviews("approveViaShareLink", input);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.rpc("approve_via_share_link", {
       p_token: input.token,
@@ -665,6 +672,17 @@ export function approvalOrgRollup(rows: ApprovalDrawing[], projectName: (id: str
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgApprovalDrawings(client: any, orgId: string, projectIds: string[] | null = null): Promise<Result<{ drawings: ApprovalDrawing[]; projectName: (id: string) => string | null; projectType: (id: string) => string | null }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      type Row = ApprovalDrawing & { projectName: string; projectType: string };
+      const result = await cloudflareApi.action<Row[]>("reviews", "listOrgApprovalDrawings", { orgId, projectIds });
+      if (!result.ok) return result;
+      const projects = new Map(result.data.map(row => [row.projectId, row]));
+      return ok({
+        drawings: result.data,
+        projectName: id => projects.get(id)?.projectName ?? null,
+        projectType: id => projects.get(id)?.projectType ?? null,
+      });
+    }
     if (!client) return { ok: true, data: { drawings: [], projectName: () => null, projectType: () => null } };
     if (projectIds && projectIds.length === 0) return ok({ drawings: [], projectName: () => null, projectType: () => null });
     let q = client.from("projects").select("id, name, type").eq("org_id", orgId);

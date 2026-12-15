@@ -42,7 +42,7 @@ export async function createMaterial(client: any, input: { projectId: string; ma
       if (!res.ok) return err(res.error ?? "Failed to create material");
       return ok({ id: String(res.data?.id ?? "") });
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("materials").insert({ project_id: input.projectId, material: input.material, quantity: input.quantity || null, supplier: input.supplier || null, delivery_date: input.deliveryDate || null, logged_by: input.loggedBy }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -89,7 +89,7 @@ export async function createSafety(client: any, input: { projectId: string; desc
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create safety incident" };
       return ok({ id: String(cf.data.id) });
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("safety").insert({ project_id: input.projectId, description: input.description, severity: input.severity, category: input.category || null, location: input.location || null, action_taken: input.actionTaken || null, reported_by: input.reportedBy }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -134,7 +134,7 @@ export async function createInspection(client: any, input: { projectId: string; 
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create inspection" };
       return ok({ id: String(cf.data.id) });
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("inspections").insert({ project_id: input.projectId, type: input.type, scope: input.scope || null, scheduled_date: input.scheduledDate || null, inspector_id: input.inspectorId, result: "pending" }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -142,7 +142,7 @@ export async function createInspection(client: any, input: { projectId: string; 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setInspectionResult(client: any, id: string, result: InspectionResult, projectId?: string) {
   if (isCloudflareBackendEnabled()) {
-    if (!projectId) return err("projectId is required for inspection update in Cloudflare mode.");
+    if (!projectId) return cloudflareApi.action<{ ok: true }>("site", "status", { table: "inspections", id, status: result });
     const res = await cloudflareApi.updateInspectionResult(projectId, id, result);
     if (!res.ok) return err(res.error ?? "Failed to update inspection result");
     return ok({ ok: true });
@@ -189,7 +189,7 @@ export async function createPunch(client: any, input: { projectId: string; locat
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create punch item" };
       return ok({ id: String(cf.data.id) });
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("punch").insert({ project_id: input.projectId, location: input.location, defect: input.defect, trade: input.trade || null, severity: input.severity, reported_by: input.reportedBy }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -202,12 +202,14 @@ export const deletePunch = (client: any, id: string) => simpleDelete(client, "pu
 // ── shared helpers ──────────────────────────────────────────────────────────
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function simpleUpdate(client: any, table: string, id: string, patch: Record<string, unknown>): Promise<Result<{ ok: true }>> {
-  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "status", { table, id, status: patch.status });
+  if (!client) return { ok: false, error: "Backend not configured." };
   try { const { error } = await client.from(table).update(patch).eq("id", id); if (error) return dbErr(error); return ok({ ok: true }); } catch (e) { return err(e); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function simpleDelete(client: any, table: string, id: string): Promise<Result<{ ok: true }>> {
-  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "delete", { table, id });
+  if (!client) return { ok: false, error: "Backend not configured." };
   try { const { error } = await client.from(table).delete().eq("id", id); if (error) return dbErr(error); return ok({ ok: true }); } catch (e) { return err(e); }
 }
 
@@ -244,7 +246,7 @@ export async function createSubmittal(client: any, input: { projectId: string; n
       if (!res.ok) return err(res.error ?? "Failed to create submittal");
       return ok({ id: String(res.data?.id ?? "") });
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("submittals").insert({ project_id: input.projectId, no: input.no, type: input.type, title: input.title, description: input.description || null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -287,7 +289,7 @@ export async function createPermit(client: any, input: { projectId: string; kind
       if (!res.ok) return err(res.error ?? "Failed to create permit");
       return ok({ id: String(res.data?.id ?? "") });
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("permits").insert({ project_id: input.projectId, kind: input.kind, issuing_authority: input.issuingAuthority || null, ref_no: input.refNo || null, applied_at: input.appliedAt || null, cost: input.cost ?? null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -329,7 +331,7 @@ export async function createWorklog(client: any, input: { projectId: string; pro
       if (!res.ok) return err(res.error ?? "Failed to create worklog");
       return ok({ id: String(res.data?.id ?? "") });
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("worklogs").insert({ project_id: input.projectId, profile_id: input.profileId, date: input.date, activity: input.activity, hours: input.hours, notes: input.notes || null, task_id: input.taskId || null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -370,7 +372,7 @@ export async function createEquipment(client: any, input: { projectId: string; n
       if (!res.ok) return err(res.error ?? "Failed to create equipment");
       return ok({ id: String(res.data?.id ?? "") });
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("equipment").insert({ project_id: input.projectId, name: input.name, asset_no: input.assetNo || null, type: input.type || null, ownership: input.ownership || "rental", rate_per_day: input.ratePerDay ?? null, operator_name: input.operatorName || null, notes: input.notes || null }).select("id").single();
     if (error) return dbErr(error); return ok({ id: String(data.id) });
   } catch (e) { return err(e); }
@@ -412,7 +414,7 @@ export async function createMbEntry(client: any, input: { projectId: string; mbN
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create measurement book entry" };
       return ok({ id: String(cf.data.id) });
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("measurement_book").insert({
       project_id: input.projectId, mb_no: input.mbNo, page_no: input.pageNo ?? null, description: input.description, location: input.location || null, unit: input.unit || null,
       length: input.length ?? null, breadth: input.breadth ?? null, depth: input.depth ?? null, qty: input.qty, rate: input.rate ?? null, notes: input.notes || null,
@@ -421,4 +423,12 @@ export async function createMbEntry(client: any, input: { projectId: string; mbN
   } catch (e) { return err(e); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const setMbStatus = (client: any, id: string, status: MbStatus) => simpleUpdate(client, "measurement_book", id, { status });
+export async function setMbStatus(client: any, id: string, status: MbStatus, projectId?: string): Promise<Result<{ ok: true }>> {
+  if (!isCloudflareBackendEnabled()) return simpleUpdate(client, "measurement_book", id, { status });
+  if (!projectId || status !== "verified") return { ok: false, error: "Only project measurement verification is supported." };
+  try {
+    const cf = await cloudflareApi.verifyMeasurement(projectId, id);
+    if (!cf.ok || !cf.data?.updated) return { ok: false, error: cf.error || "Measurement verification failed." };
+    return ok({ ok: true });
+  } catch (e) { return err(e); }
+}

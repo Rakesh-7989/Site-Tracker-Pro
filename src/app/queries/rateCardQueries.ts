@@ -27,9 +27,9 @@ export interface RateCard {
 export async function listRateCards(client: any, projectId: string): Promise<Result<RateCard[]>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.listRateCards(projectId);
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("procurement", "listRateCards", { projectId });
       if (!res.ok) return er(res.error ?? "Failed to load rate cards");
-      return ok(((res.data?.rateCards ?? []) as Array<Record<string, unknown>>).map(r => ({
+      return ok(res.data.map(r => ({
         id: String(r.id),
         projectId: String(r.project_id ?? projectId),
         profileId: String(r.profile_id ?? ""),
@@ -65,16 +65,7 @@ export async function upsertRateCard(client: any, input: {
   projectId: string; profileId: string; rate: number; effectiveFrom?: string; notes?: string;
 }): Promise<Result<{ id: string }>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.upsertRateCard(input.projectId, {
-        profileId: input.profileId,
-        rate: input.rate,
-        effectiveFrom: input.effectiveFrom || localDateISO(),
-        notes: input.notes || null,
-      });
-      if (!res.ok) return er(res.error ?? "Failed to save rate card");
-      return ok({ id: String(res.data?.id ?? "") });
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("procurement", "upsertRateCard", { ...input, effectiveFrom: input.effectiveFrom || localDateISO() });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client
       .from("rate_cards")
@@ -92,6 +83,7 @@ export async function upsertRateCard(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteRateCard(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deleteRateCard", { id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("rate_cards").delete().eq("id", id);
     if (error) return dbe(error);

@@ -87,6 +87,7 @@ export async function setOrgRoleCapabilities(
   capabilities: Capability[],
 ): Promise<CRResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "setOrgRoleCapabilities", { orgRoleId, capabilities });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const del = await client.from("org_role_capabilities").delete().eq("org_role_id", orgRoleId);
     if (del.error) return { ok: false, error: String(del.error.message ?? del.error) };
@@ -109,6 +110,7 @@ export async function updateOrgRole(
   patch: { label?: string; description?: string | null },
 ): Promise<CRResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "updateOrgRole", { orgRoleId, ...patch });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("org_roles").update(patch).eq("id", orgRoleId);
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -122,6 +124,7 @@ export async function updateOrgRole(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteOrgRole(client: any, orgRoleId: string): Promise<CRResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "deleteOrgRole", { orgRoleId });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("org_roles").delete().eq("id", orgRoleId);
     if (error) return { ok: false, error: String(error.message ?? error) };

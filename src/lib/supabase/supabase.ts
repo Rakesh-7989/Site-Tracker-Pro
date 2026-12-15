@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TypedSupabaseClient } from "./db";
 import type { Database } from "./database.types";
 import { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY } from "./supabasePublicConfig";
-import { cloudflareAuth, isCloudflareBackendEnabled } from "../api/cloudflareClient";
+import { cloudflareApi, cloudflareAuth, isCloudflareBackendEnabled } from "../api/cloudflareClient";
 
 const ENV: Record<string, string | undefined> = typeof import.meta !== "undefined" ? import.meta.env : {};
 
@@ -257,6 +257,10 @@ interface RedeemStaffInviteArgs {
 }
 
 export async function redeemStaffInvite({ token, name, email, password }: RedeemStaffInviteArgs): Promise<RedeemStaffInviteResult> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.action<{ email: string }>("staffJoin", "redeemStaffInvite", { token, name, email, password });
+    return res.ok ? { ok: true, email: res.data.email } : res;
+  }
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return { ok: false, error: "backend-disabled" };
   let res: Response;
   try {
@@ -279,6 +283,10 @@ export async function redeemStaffInvite({ token, name, email, password }: Redeem
 }
 
 export async function acceptOrgInvitation(token: string): Promise<AcceptOrgInvitationResult> {
+  if (isCloudflareBackendEnabled()) {
+    const result = await cloudflareApi.action<{ orgId: string; role: string }>("orgInvite", "acceptOrgInvitation", { token });
+    return result.ok ? { ok: true, ...result.data } : result;
+  }
   const sb = await getSupabaseClient();
   if (!sb) return { ok: false, error: "backend-disabled" };
   const { data, error } = await (sb as TypedSupabaseClient).rpc("accept_org_invitation", { p_token: token });

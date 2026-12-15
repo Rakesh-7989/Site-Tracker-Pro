@@ -23,11 +23,13 @@ export function fmtCompactRupees(n: number): string {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function upd(client: any, table: string, id: string, patch: Record<string, unknown>): Promise<Result<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("finance", "updateRecord", { table, id, status: patch.status });
   if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from(table).update(patch).eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function del(client: any, table: string, id: string): Promise<Result<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("finance", "deleteRecord", { table, id });
   if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from(table).delete().eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
@@ -186,7 +188,7 @@ export async function listInvoices(client: any, projectId: string): Promise<Resu
         amount: Number(r.subtotal ?? r.amount ?? 0),
         gst: Number(r.gst_rate ?? r.gst ?? 0),
         tds: Number(r.tds_rate ?? r.tds ?? 0),
-        status: mapCfInvoiceStatus(r.status),
+        status: r.overdue ? "overdue" : mapCfInvoiceStatus(r.status),
         issuedDate: r.issue_date == null ? (r.issued_date == null ? null : String(r.issued_date)) : String(r.issue_date),
         source: r.source == null ? null : asSource(r.source),
         periodFrom: r.period_from == null ? null : String(r.period_from),
@@ -329,6 +331,7 @@ export async function createRaBill(client: any, input: { projectId: string; no: 
         scope: input.scope,
         billAmount: input.billAmount,
         retentionPct: input.retentionPct,
+        mbIds: input.mbIds,
       });
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create RA bill" };
       return ok({ id: String(cf.data.id) });
@@ -351,12 +354,7 @@ export function raNetPayable(b: { billAmount: number; retentionPct: number }): n
 export async function setRaBillStatus(client: any, id: string, status: RaBillStatus, paidAmount?: number, projectId?: string): Promise<Result<{ ok: true }>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.updateRaBillStatus(projectId ?? "", id, {
-        status,
-        ...(paidAmount != null ? { paidAmount } : {}),
-      });
-      if (!cf.ok) return { ok: false, error: cf.error || "Failed to update RA bill status" };
-      return ok({ ok: true });
+      return cloudflareApi.action<{ ok: true }>("finance", "updateRecord", { table: "ra_bills", id, status, projectId });
     }
     return upd(client, "ra_bills", id, { status, ...(paidAmount != null ? { paid_amount: paidAmount } : {}) });
   } catch (e) { return er(e); }

@@ -12,11 +12,13 @@ const oneOf = <T extends string>(vals: readonly T[], fb: T) => (v: unknown): T =
 const num = (v: unknown): number | null => (v == null || v === "" ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function upd(client: any, table: string, id: string, patch: Record<string, unknown>): Promise<Result<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "setComplianceStatus", { id, status: patch.status });
   if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from(table).update(patch).eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function del(client: any, table: string, id: string): Promise<Result<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "deleteSiteRecord", { table, id });
   if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from(table).delete().eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
@@ -78,6 +80,7 @@ const maskAadhaar = (v: unknown): string | null => { const s = v == null ? "" : 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listLabour(client: any, projectId: string): Promise<Result<LabourEntry[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "listLabour", { projectId });
     if (!client) return ok([]);
     const { data, error } = await client.from("labour_register").select("id, name, trade, wage, joined, aadhaar, epf, esi").eq("project_id", projectId).order("joined", { ascending: false });
     if (error) return dbe(error);
@@ -87,6 +90,7 @@ export async function listLabour(client: any, projectId: string): Promise<Result
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createLabour(client: any, input: { projectId: string; name: string; trade?: string; wage?: number; aadhaar?: string; epf?: string; esi?: string; joined?: string }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "createLabour", input);
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("labour_register").insert({ project_id: input.projectId, name: input.name, trade: input.trade || null, wage: input.wage ?? null, aadhaar: input.aadhaar || null, epf: input.epf || null, esi: input.esi || null, joined: input.joined || null }).select("id").single();
     if (error) return dbe(error); return ok({ id: String(data.id) });
@@ -105,6 +109,7 @@ const asCompStatus = oneOf<ComplianceStatus>(["pending", "filed", "accepted", "r
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listCompliance(client: any, projectId: string): Promise<Result<ComplianceItem[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "listCompliance", { projectId });
     if (!client) return ok([]);
     const { data, error } = await client.from("compliance").select("id, kind, ref_no, stage, status, expires_at, notes").eq("project_id", projectId).order("created_at", { ascending: false });
     if (error) return dbe(error);
@@ -114,6 +119,7 @@ export async function listCompliance(client: any, projectId: string): Promise<Re
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createCompliance(client: any, input: { orgId: string; projectId: string; kind: ComplianceKind; refNo?: string; stage?: string; filedBy: string }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "createCompliance", input);
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("compliance").insert({ org_id: input.orgId, project_id: input.projectId, kind: input.kind, ref_no: input.refNo || null, stage: input.stage || null, filed_by: input.filedBy }).select("id").single();
     if (error) return dbe(error); return ok({ id: String(data.id) });
@@ -130,6 +136,7 @@ export interface WorkLog { id: string; date: string; activity: string; hours: nu
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listWorklogs(client: any, projectId: string): Promise<Result<WorkLog[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "listWorklogs", { projectId });
     if (!client) return ok([]);
     const { data, error } = await client.from("worklogs").select("id, date, activity, hours, notes").eq("project_id", projectId).order("date", { ascending: false });
     if (error) return dbe(error);
@@ -139,6 +146,7 @@ export async function listWorklogs(client: any, projectId: string): Promise<Resu
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createWorklog(client: any, input: { projectId: string; profileId: string; activity: string; hours: number; notes?: string; date?: string }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "createWorklog", input);
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const row: Record<string, unknown> = { project_id: input.projectId, profile_id: input.profileId, activity: input.activity, hours: input.hours, notes: input.notes || null };
     if (input.date) row.date = input.date;

@@ -35,8 +35,10 @@ export function ApprovalsTab({ projectId }: { projectId: string }): JSX.Element 
   const decide = useCallback(async (r: PendingApproval, decision: "approved" | "rejected") => {
     setBusy(`${r.kind}-${r.id}`); setError(null);
     const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(null); return; }
-    const res = await decideApproval(client as TypedSupabaseClient, r.kind, r.id, decision); if (!res.ok) setError(res.error); await reload(); setBusy(null);
-  }, [reload]);
+    const res = await decideApproval(client as TypedSupabaseClient, r.kind, r.id, decision, projectId);
+    if (!res.ok) setError(res.error); else await reload();
+    setBusy(null);
+  }, [reload, projectId]);
 
   return (
     <div className="space-y-4">

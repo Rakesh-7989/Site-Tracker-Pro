@@ -19,6 +19,11 @@ import { useAction } from "@/hooks/useAction";
 const STT = [{ value: "submitted", label: "Submitted" }, { value: "approved", label: "Approved" }, { value: "paid", label: "Paid" }, { value: "rejected", label: "Rejected" }];
 
 export function RaBillsTab({ projectId }: { projectId: string }): JSX.Element {
+  return <ProjectBills key={projectId} projectId={projectId} />;
+}
+
+function ProjectBills({ projectId }: { projectId: string }): JSX.Element {
+  const [mbError, setMbError] = useState<string | null>(null);
   const { activeOrg } = useOrgSwitcher();
   const ctx = { orgId: activeOrg?.orgId, projectId };
   const canCreate = useCan("rabill:create", ctx);
@@ -36,7 +41,7 @@ export function RaBillsTab({ projectId }: { projectId: string }): JSX.Element {
   const [mbLoading, setMbLoading] = useState(false);
 
   const reload = useCallback(async () => {
-    setLoading(true); setError(null);
+    setLoading(true);
     const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     const res = await listRaBills(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId]);
@@ -45,18 +50,20 @@ export function RaBillsTab({ projectId }: { projectId: string }): JSX.Element {
 
   const handleRecalcAll = async () => {
     const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
-    const res = await recalcAllRaBillsFromMb(client as TypedSupabaseClient);
+    const res = await recalcAllRaBillsFromMb(client as TypedSupabaseClient, projectId);
     if (res.ok) {
       void reload();
-    }
+    } else setError(res.error);
   };
 
   const loadUnlinked = useCallback(async () => {
     if (!canCreate) return;
     setMbLoading(true);
+    setMbError(null);
     const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setMbLoading(false); return; }
     const res = await listUnlinkedMb(client as TypedSupabaseClient, projectId);
     if (res.ok) { setUnlinked(res.data); setSelected(prev => new Set([...prev].filter(id => res.data.some(m => m.id === id)))); }
+    else { setMbError(res.error); setUnlinked([]); setSelected(new Set()); }
     setMbLoading(false);
   }, [canCreate, projectId]);
   useEffect(() => { void loadUnlinked(); }, [loadUnlinked]);
@@ -71,10 +78,16 @@ export function RaBillsTab({ projectId }: { projectId: string }): JSX.Element {
     const amt = mbIds.length ? selTotal : manualAmt;
     if (!no.trim() || !Number.isFinite(amt) || amt <= 0) return;
     const tmpId = "tmp-" + Date.now();
-    await run("add", c => createRaBill(c, { projectId, no: no.trim(), subcontractor: sub.trim() || undefined, scope: scope.trim() || undefined, billAmount: amt, retentionPct: Number(ret) || 5, mbIds }), {
-      apply: () => setRows(prev => [{ id: tmpId, no: no.trim(), subcontractor: sub.trim() || null, scope: scope.trim() || null, billAmount: amt, retentionPct: Number(ret) || 5, paidAmount: 0, billDate: null, status: "submitted" as RaBillStatus, retentionReleased: false, retentionReleasedAt: null }, ...prev]),
+    let created = false;
+    await run("add", async c => {
+      const result = await createRaBill(c, { projectId, no: no.trim(), subcontractor: sub.trim() || undefined, scope: scope.trim() || undefined, billAmount: amt, retentionPct: ret === "" ? 5 : Number(ret), mbIds });
+      created = result.ok;
+      return result;
+    }, {
+      apply: () => setRows(prev => [{ id: tmpId, no: no.trim(), subcontractor: sub.trim() || null, scope: scope.trim() || null, billAmount: amt, retentionPct: ret === "" ? 5 : Number(ret), paidAmount: 0, billDate: null, status: "submitted" as RaBillStatus, retentionReleased: false, retentionReleasedAt: null }, ...prev]),
       rollback: () => setRows(prev => prev.filter(x => x.id !== tmpId)),
     });
+    if (!created) return;
     setNo(""); setSub(""); setScope(""); setAmount(""); setSelected(new Set());
     void loadUnlinked();
   };
@@ -120,15 +133,15 @@ export function RaBillsTab({ projectId }: { projectId: string }): JSX.Element {
             <div className="flex-1 min-w-[120px]"><span className="text-[11px] font-semibold uppercase tracking-wider text-fg-tertiary">Subcontractor</span><Input className="mt-1" value={sub} onChange={e => setSub(e.target.value)} /></div>
             <div><span className="text-[11px] font-semibold uppercase tracking-wider text-fg-tertiary">Retention %</span><Input fit className="mt-1 w-20" type="number" suffix="%" value={ret} onChange={e => setRet(e.target.value)} /></div>
             <div><span className="text-[11px] font-semibold uppercase tracking-wider text-fg-tertiary">Amount ₹</span><Input fit className="mt-1 w-28" type="number" value={selected.size ? String(selTotal) : amount} onChange={e => setAmount(e.target.value)} disabled={selected.size > 0} placeholder={selected.size ? "from MB" : undefined} /></div>
-            <Button onClick={() => void add()} disabled={busy === "add" || !no.trim() || (!selected.size && !amount)}>{busy === "add" ? <Spinner size={14} /> : "Add"}</Button>
+            <Button onClick={() => void add()} disabled={busy === "add" || (mbLoading && selected.size > 0) || !no.trim() || (!selected.size && !amount)}>{busy === "add" ? <Spinner size={14} /> : "Add"}</Button>
           </div>
           <div className="border-t border-default pt-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-tertiary">Back from Measurement Book</span>
               {mbLoading ? <Spinner size={12} /> : <button className="text-[11px] text-accent font-semibold hover:opacity-70" onClick={() => void loadUnlinked()}>Refresh</button>}
             </div>
-            {unlinked.length === 0 ? (
-              <div className="text-[11px] text-fg-tertiary py-1">No unlinked MB entries.</div>
+            {mbError ? <Alert variant="danger">{mbError}</Alert> : mbLoading ? null : unlinked.length === 0 ? (
+              <div className="text-[11px] text-fg-tertiary py-1">{isCloudflareBackendEnabled() ? "No verified, unlinked MB entries with an amount." : "No unlinked MB entries."}</div>
             ) : (
               <div className="mt-1 grid grid-cols-1 md:grid-cols-2 gap-1 max-h-48 overflow-y-auto">
                 {unlinked.map(m => (
@@ -156,6 +169,8 @@ export function RaBillsTab({ projectId }: { projectId: string }): JSX.Element {
 }
 
 function MbRows({ raBillId, canApprove, run }: { raBillId: string; canApprove: boolean; run: ReturnType<typeof useAction>["run"] }): JSX.Element {
+  const [readError, setReadError] = useState<string | null>(null);
+  const [sumError, setSumError] = useState<string | null>(null);
   const [mb, setMb] = useState<RaMbEntry[]>([]);
   const [drift, setDrift] = useState<MbDrift[]>([]);
   const [loading, setLoading] = useState(true);
@@ -167,7 +182,7 @@ function MbRows({ raBillId, canApprove, run }: { raBillId: string; canApprove: b
     (async () => {
       const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setLoading(false); return; }
       const res = await listMbForRa(client as TypedSupabaseClient, raBillId);
-      if (live) { if (res.ok) setMb(res.data); setLoading(false); }
+      if (live) { if (res.ok) setMb(res.data); else setReadError(res.error); setLoading(false); }
     })();
     return () => { live = false; };
   }, [raBillId]);
@@ -185,16 +200,19 @@ function MbRows({ raBillId, canApprove, run }: { raBillId: string; canApprove: b
   const handleRecalc = async () => {
     const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     setSumLoading(true);
+    setSumError(null);
+    setSum(null);
     const res = await sumMbForRa(client as TypedSupabaseClient, raBillId);
-    if (res.ok) setSum(res.data);
+    if (res.ok) setSum(res.data); else setSumError(res.error);
     setSumLoading(false);
   };
 
   if (loading) return <div role="status" aria-label="Loading MB entries" aria-busy="true" className="space-y-1 py-1"><div className="h-4 bg-elevated rounded animate-pulse w-3/4" /><div className="h-4 bg-elevated rounded animate-pulse w-1/2" /></div>;
+  if (readError) return <Alert variant="danger">{readError}</Alert>;
   if (mb.length === 0) return <div className="text-[11px] text-fg-tertiary py-1">No linked MB entries.</div>;
 
   const hasDrifts = drift.length > 0;
-  const isBilled = mb.some(m => m.status === "billed");
+  const isBilled = mb.every(m => m.status === "billed");
 
   return (
     <div className="mt-1.5 space-y-0.5">
@@ -206,6 +224,7 @@ function MbRows({ raBillId, canApprove, run }: { raBillId: string; canApprove: b
               <Icon name="refresh" size={12} /> Recalc from MB
             </Button>
           )}
+          {sumError && <span role="alert">{sumError}</span>}
           {sum && (
             <span className="text-[10px] font-mono text-fg-primary bg-bg-secondary px-1.5 py-0.5 rounded">
               MB total: {fmtRupees(sum.totalAmount)} · {sum.rowCount} rows

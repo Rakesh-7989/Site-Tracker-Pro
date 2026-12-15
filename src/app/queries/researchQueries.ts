@@ -60,6 +60,13 @@ export interface CollectionDocument {
   sortOrder: number;
 }
 
+function strings(value: unknown): string[] {
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); } catch { return []; }
+  }
+  return Array.isArray(value) ? value.filter(v => typeof v === "string") : [];
+}
+
 function mapDocument(r: Record<string, unknown>): ResearchDocument {
   return {
     id: String(r.id),
@@ -71,8 +78,8 @@ function mapDocument(r: Record<string, unknown>): ResearchDocument {
     sourceUrl: r.source_url == null ? null : String(r.source_url),
     documentType: String(r.document_type ?? 'pdf'),
     category: String(r.category) as DocumentCategory,
-    tags: (r.tags as string[]) ?? [],
-    authors: (r.authors as string[]) ?? [],
+    tags: strings(r.tags),
+    authors: strings(r.authors),
     publicationYear: r.publication_year == null ? null : Number(r.publication_year),
     publisher: r.publisher == null ? null : String(r.publisher),
     doi: r.doi == null ? null : String(r.doi),
@@ -114,18 +121,8 @@ export async function listDocuments(client: TypedSupabaseClient, orgId: string, 
 }): Promise<Result<ResearchDocument[]>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.listResearchDocuments(orgId);
-      if (!res.ok) return er(res.error ?? "Failed to load research documents");
-      let docs = ((res.data?.documents ?? []) as Record<string, unknown>[]).map(mapDocument);
-      if (filters?.projectId) docs = docs.filter(d => d.projectId === filters.projectId);
-      if (filters?.category) docs = docs.filter(d => d.category === filters.category);
-      if (filters?.sourceType) docs = docs.filter(d => d.sourceType === filters.sourceType);
-      if (filters?.status) docs = docs.filter(d => d.status === filters.status);
-      if (filters?.search) {
-        const q = filters.search.toLowerCase();
-        docs = docs.filter(d => d.title.toLowerCase().includes(q) || (d.abstract ?? "").toLowerCase().includes(q));
-      }
-      return ok(docs);
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listDocuments", { orgId, filters });
+      return res.ok ? ok(res.data.map(mapDocument)) : res;
     }
     if (!client) return { ok: true, data: [] };
     let query = client.from('research_documents')
@@ -150,6 +147,10 @@ export async function listDocuments(client: TypedSupabaseClient, orgId: string, 
 
 export async function getDocument(client: TypedSupabaseClient, orgId: string, id: string): Promise<Result<ResearchDocument | null>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown> | null>("design", "getDocument", { orgId, id });
+      return res.ok ? ok(res.data ? mapDocument(res.data) : null) : res;
+    }
     if (!client) return { ok: true, data: null };
     const { data, error } = await client.from('research_documents')
       .select('*')
@@ -181,6 +182,7 @@ export async function createDocument(client: TypedSupabaseClient, input: {
   mimeType?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "createDocument", input);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.from('research_documents').insert({
       org_id: input.orgId,
@@ -208,6 +210,7 @@ export async function createDocument(client: TypedSupabaseClient, input: {
 
 export async function updateDocument(client: TypedSupabaseClient, orgId: string, id: string, patch: Partial<ResearchDocument>): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "updateDocument", { orgId, id, patch });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const dbPatch: Record<string, unknown> = {};
     if (patch.title !== undefined) dbPatch.title = patch.title;
@@ -269,6 +272,10 @@ export async function listCollections(client: TypedSupabaseClient, orgId: string
 
 export async function getCollection(client: TypedSupabaseClient, orgId: string, id: string): Promise<Result<ResearchCollection | null>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown> | null>("design", "getCollection", { orgId, id });
+      return res.ok ? ok(res.data ? mapCollection(res.data) : null) : res;
+    }
     if (!client) return { ok: true, data: null };
     const { data, error } = await client.from('research_collections')
       .select('*')
@@ -303,6 +310,7 @@ export async function createCollection(client: TypedSupabaseClient, input: { org
 
 export async function updateCollection(client: TypedSupabaseClient, orgId: string, id: string, patch: Partial<ResearchCollection>): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "updateCollection", { orgId, id, patch });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const dbPatch: Record<string, unknown> = {};
     if (patch.name !== undefined) dbPatch.name = patch.name;
@@ -332,6 +340,7 @@ export async function deleteCollection(client: TypedSupabaseClient, orgId: strin
 
 export async function addDocumentToCollection(client: TypedSupabaseClient, collectionId: string, documentId: string, notes?: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "addDocumentToCollection", { collectionId, documentId, notes });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from('collection_documents').insert({
       collection_id: collectionId,
@@ -345,6 +354,7 @@ export async function addDocumentToCollection(client: TypedSupabaseClient, colle
 
 export async function removeDocumentFromCollection(client: TypedSupabaseClient, collectionId: string, documentId: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "removeDocumentFromCollection", { collectionId, documentId });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from('collection_documents').delete()
       .eq('collection_id', collectionId).eq('document_id', documentId);
@@ -355,6 +365,7 @@ export async function removeDocumentFromCollection(client: TypedSupabaseClient, 
 
 export async function listCollectionDocuments(client: TypedSupabaseClient, collectionId: string): Promise<Result<CollectionDocument[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "listCollectionDocuments", { collectionId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from('collection_documents')
       .select('collection_id, document_id, added_by, added_at, notes, sort_order')
@@ -386,6 +397,10 @@ export interface SearchFilters {
 
 export async function searchDocuments(client: TypedSupabaseClient, orgId: string, query: string, filters?: SearchFilters, limit = 20): Promise<Result<ResearchDocument[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "searchDocuments", { orgId, query, filters, limit });
+      return res.ok ? ok(res.data.map(mapDocument)) : res;
+    }
     if (!client) return { ok: true, data: [] };
     let q = client.from('research_documents')
       .select('*')

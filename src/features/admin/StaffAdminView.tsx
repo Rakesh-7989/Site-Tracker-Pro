@@ -1,4 +1,5 @@
-﻿// SiteTrack Pro — platform Staff admin (/admin/staff). Owner + Head only.
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+// SiteTrack Pro — platform Staff admin (/admin/staff). Owner + Head only.
 import { getClient } from "@/lib/supabase/supabase";
 //
 // Generate single-use staff invite links, see the staff hierarchy (Owner → Head
@@ -33,7 +34,7 @@ function MemberAreas({ staffId, initial }: { staffId: string; initial: string[] 
   const save = async () => {
     setBusy(true);
     const c = await getClient();
-    if (c) { const r = await setStaffAreas(c, staffId, draft); if (r.ok) setCommitted(draft.length ? draft : full); }
+    if (c || isCloudflareBackendEnabled()) { const r = await setStaffAreas(c, staffId, draft); if (r.ok) setCommitted(draft.length ? draft : full); }
     setBusy(false); setOpen(false);
   };
   const isAll = committed.length >= STAFF_AREAS.length;
@@ -149,7 +150,7 @@ export function StaffAdminView(): JSX.Element {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend unavailable."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend unavailable."); setLoading(false); return; }
     const [s, i, a] = await Promise.all([
       settle(listStaff(client)),
       settle(listStaffInvites(client)),

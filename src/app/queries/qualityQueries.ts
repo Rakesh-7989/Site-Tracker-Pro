@@ -95,7 +95,7 @@ export async function createCorrectiveAction(client: any, input: { projectId: st
     if (!res.ok || !res.data?.id) return dbe({ message: res.error || "Failed to create corrective action" });
     return ok({ id: res.data.id });
   }
-  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+  if (!client) return { ok: false, error: "Backend not configured." };
   const chain = client.from("corrective_actions").insert({
     project_id: input.projectId, description: input.description, priority: input.priority || "medium",
     assigned_to: input.assignedTo || null, due_date: input.dueDate || null, inspection_id: input.inspectionId || null, status: "open",
@@ -109,7 +109,8 @@ async function chainInsert(chain: any): Promise<Result<{ id: string }>> {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setCorrectiveStatus(client: any, id: string, status: CorrectiveStatus, opts?: { verifiedBy?: string | null }): Promise<Result<{ ok: true }>> {
-  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "status", { table: "corrective_actions", id, status });
+  if (!client) return { ok: false, error: "Backend not configured." };
   const patch: Record<string, unknown> = { status };
   if (status === "verified") patch.verified_by = opts?.verifiedBy ?? null;
    
@@ -125,6 +126,7 @@ async function chainUpdate(chain: any, id: string): Promise<Result<{ ok: true }>
 export const deleteCorrectiveAction = (client: any, id: string) => simpleDelete(client, "corrective_actions", id);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function simpleDelete(client: any, table: string, id: string): Promise<Result<{ ok: true }>> {
-  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "delete", { table, id });
+  if (!client) return { ok: false, error: "Backend not configured." };
   try { const { error } = await client.from(table).delete().eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }

@@ -72,22 +72,7 @@ type ActivityRow = {
 
 export async function listClientProjects(client: TypedSupabaseClient, email: string): Promise<PResult<ProjectBrief[]>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.listProjects();
-      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load projects" };
-      const rows = ((cf.data.projects ?? []) as ProjectRow[])
-        .filter(r => !r.client_email || r.client_email.toLowerCase() === email.toLowerCase())
-        .map(r => ({
-          id: String(r.id),
-          name: String(r.name ?? ""),
-          location: r.location ?? null,
-          status: String(r.status ?? "active"),
-          progress: Number(r.progress ?? 0),
-          client_email: r.client_email ?? null,
-          type: String(r.type ?? "construction"),
-        }));
-      return { ok: true, data: rows };
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "listClientProjects", {});
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("projects")
       .select("id, name, location, status, progress, client_email, type")
@@ -268,23 +253,7 @@ export function buildActivityFeed(updates: ClientUpdate[], activity: Array<{ id:
 
 export async function getClientProject(client: TypedSupabaseClient, projectId: string, email: string): Promise<PResult<ClientProjectHeader>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.getProject(projectId);
-      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Project not found or not assigned to your account." };
-      const r = (cf.data.project ?? null) as Record<string, unknown> | null;
-      if (!r) return { ok: false, error: "Project not found or not assigned to your account." };
-      return { ok: true, data: {
-        id: String(r.id),
-        name: String(r.name ?? "Untitled"),
-        type: String(r.type ?? "construction"),
-        status: String(r.status ?? "active"),
-        location: r.location == null ? null : String(r.location),
-        progress: Number(r.progress ?? 0),
-        clientName: r.client_name == null ? null : String(r.client_name),
-        description: r.description == null ? null : String(r.description),
-        expectedEndDate: r.expected_end_date == null ? null : String(r.expected_end_date),
-      } };
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "getClientProject", { projectId });
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("projects")
       .select("id, name, type, status, location, progress, client_name, description, expected_end_date")
@@ -310,6 +279,18 @@ export async function getClientProject(client: TypedSupabaseClient, projectId: s
 
 export async function listClientInvoices(client: TypedSupabaseClient, projectId: string): Promise<PResult<ClientInvoice[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      type Row = Omit<ClientInvoice, "received" | "outstanding" | "paymentStatus"> & { dueDate: string | null };
+      const result = await cloudflareApi.action<Row[]>("reviews", "listClientInvoices", { projectId });
+      if (!result.ok) return result;
+      return { ok: true, data: result.data.map(({ dueDate, ...invoice }) => {
+        const received = invoice.payments.reduce((total, payment) => total + payment.amount, 0);
+        return { ...invoice, received,
+          outstanding: outstanding(invoice.netReceivable, received),
+          paymentStatus: paymentStatusFrom(received, invoice.netReceivable, dueDate),
+        };
+      }) };
+    }
     if (!client) return { ok: true, data: [] };
     // `invoices` has no `created_at` — order by `issued_date`. `payments` is
     // polymorphic (target_type/target_id, no invoice_id FK) so payments are
@@ -371,17 +352,7 @@ export async function listClientInvoices(client: TypedSupabaseClient, projectId:
 
 export async function listClientMilestones(client: TypedSupabaseClient, projectId: string): Promise<PResult<ClientMilestone[]>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.listMilestones(projectId);
-      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load milestones" };
-      return { ok: true, data: ((cf.data.milestones ?? []) as MilestoneRow[]).map(r => ({
-        id: String(r.id),
-        title: String(r.title ?? ""),
-        status: (r.status === "in_progress" || r.status === "completed" ? r.status : "pending"),
-        dueDate: r.due_date == null ? null : String(r.due_date),
-        completedDate: r.completed_date == null ? null : String(r.completed_date),
-      })) };
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "listClientMilestones", { projectId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("milestones")
       .select("id, title, status, due_date, completed_date")
@@ -400,20 +371,7 @@ export async function listClientMilestones(client: TypedSupabaseClient, projectI
 
 export async function listClientDrawings(client: TypedSupabaseClient, projectId: string): Promise<PResult<ClientDrawing[]>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.listDrawings(projectId);
-      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load drawings" };
-      return { ok: true, data: ((cf.data.drawings ?? []) as Array<Record<string, unknown>>).map(r => ({
-        id: String(r.id),
-        title: String(r.title ?? ""),
-        type: String(r.type ?? r.discipline ?? "drawing"),
-        revision: String(r.revision ?? r.drawing_number ?? "Rev A"),
-        notes: r.notes == null ? null : String(r.notes),
-        releaseDate: r.release_date != null ? String(r.release_date) : (r.updated_at == null ? null : String(r.updated_at)),
-        approvalStatus: (r.approval_status ?? "not_requested") as ApprovalStatus,
-        previewUrl: r.preview_url == null ? null : String(r.preview_url),
-      })) };
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "listClientDrawings", { projectId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("drawings")
       .select("id, title, type, revision, notes, release_date, approval_status, preview_url")
@@ -437,6 +395,7 @@ export async function listClientDrawings(client: TypedSupabaseClient, projectId:
 
 export async function listClientUpdates(client: TypedSupabaseClient, projectId: string): Promise<PResult<ClientUpdate[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "listClientUpdates", { projectId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("site_updates")
       .select("id, notes, weather, workers_count, update_date, created_at, author:author_id(name)")
@@ -458,6 +417,7 @@ export async function listClientUpdates(client: TypedSupabaseClient, projectId: 
 
 export async function listClientActivity(client: TypedSupabaseClient, projectId: string): Promise<PResult<Array<{ id: string; action: string; detail: string | null; byName: string | null; createdAt: string }>>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("reviews", "listClientActivity", { projectId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("activity_log")
       .select("id, action, detail, by_name, created_at")

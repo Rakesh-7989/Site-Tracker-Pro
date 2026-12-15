@@ -80,7 +80,7 @@ export async function createIssue(
       if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create issue" };
       return { ok: true, data: { id: res.data.id } };
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("issues").insert({
       project_id: input.projectId,
       title: input.title,
@@ -105,7 +105,13 @@ export async function setIssueResolved(
   opts?: VersionedUpdateOptions,
 ): Promise<IQResult<{ ok: true }>> {
   try {
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (isCloudflareBackendEnabled()) {
+      const result = await cloudflareApi.action<{ ok: true } | { conflict: true }>("site", "status", { table: "issues", id, status: resolved ? "resolved" : "open", ...opts });
+      if (!result.ok) return result;
+      if ("conflict" in result.data) return versionedUpdateOutcome({ data: [], error: null }, opts?.expectedVersion);
+      return { ok: true, data: result.data };
+    }
+    if (!client) return { ok: false, error: "Backend not configured." };
     const patch = resolved
       ? { status: "resolved", resolved_date: new Date().toISOString().slice(0, 10), resolved_by: resolverId }
       : { status: "open", resolved_date: null, resolved_by: null };
@@ -122,7 +128,8 @@ export async function setIssueResolved(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteIssue(client: any, id: string): Promise<IQResult<{ ok: true }>> {
   try {
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "delete", { table: "issues", id });
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { error } = await client.from("issues").delete().eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

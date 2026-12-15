@@ -48,6 +48,7 @@ describe("cloudflareClient toAppAuthSession", () => {
         email: "admin@sitetrackpro.in",
         fullName: "Platform Admin",
         is_platform_admin: 1,
+        staff_tier: "owner",
       },
       [
         {
@@ -66,6 +67,16 @@ describe("cloudflareClient toAppAuthSession", () => {
     expect(session.user.isStaff).toBe(true);
     expect(session.user.staffTier).toBe("owner");
     expect(session.activeOrgId).toBe("org_a");
+  });
+
+  it("respects limited staff access and D1 capability revocations", () => {
+    const session = toAppAuthSession(
+      { id: "u", email: "u@example.com", is_platform_admin: 1, staff_areas: ["upgrades"] },
+      [], null, { capabilityOverrides: [{ role: "pm", capability: "project:archive", mode: "revoke" }] },
+    );
+    expect(session.user.staffTier).toBe("member");
+    expect(session.user.staffAreas).toEqual(["upgrades"]);
+    expect(session.capabilityOverrides?.[0].mode).toBe("revoke");
   });
 
   it("maps segment, projectMemberships, and capabilityOverrides when provided", () => {

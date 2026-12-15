@@ -90,16 +90,7 @@ export async function createDeliverable(client: any, input: {
   dueDate?: string | null; ownerId?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.createDeliverable(input.projectId, {
-        phaseId: input.phaseId ?? undefined,
-        title: input.title,
-        docType: input.docType ?? "other",
-        dueDate: input.dueDate ?? undefined,
-      });
-      if (!res.ok || !res.data) return { ok: false, error: res.error ?? "Failed to create deliverable" };
-      return ok({ id: res.data.id });
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("procurement", "createDeliverable", { ...input });
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("deliverables")
@@ -119,11 +110,7 @@ export async function updateDeliverable(client: any, id: string, patch: {
   ownerId?: string | null; status?: DeliverableStatus;
 }, projectId?: string): Promise<Result<{ ok: true }>> {
   try {
-    if (isCloudflareBackendEnabled() && projectId && patch.status !== undefined) {
-      const res = await cloudflareApi.updateDeliverableStatus(projectId, id, patch.status);
-      if (!res.ok) return { ok: false, error: res.error ?? "Failed to update deliverable" };
-      return ok({ ok: true });
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "updateDeliverable", { ...patch, id, projectId });
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const row: Record<string, unknown> = {};
     if (patch.title !== undefined) row.title = patch.title;
@@ -145,6 +132,7 @@ export const setDeliverableStatus = (client: any, id: string, status: Deliverabl
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteDeliverable(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deleteDeliverable", { id });
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("deliverables").delete().eq("id", id);
     if (error) return dbe(error);
@@ -157,6 +145,7 @@ export async function deleteDeliverable(client: any, id: string): Promise<Result
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listReviewRounds(client: any, deliverableId: string): Promise<Result<ReviewRound[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<ReviewRound[]>("procurement", "listReviewRounds", { deliverableId });
     if (!client) return ok([]);
     const { data, error } = await client
       .from("review_rounds")
@@ -189,6 +178,7 @@ export async function createReviewRound(client: any, input: {
   deliverableId: string; roundNo: number; requestedBy?: string | null; comments?: string;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("procurement", "createReviewRound", { ...input });
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client
       .from("review_rounds")
@@ -205,6 +195,7 @@ export async function createReviewRound(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function closeReviewRound(client: any, id: string, closedBy: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "closeReviewRound", { id });
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("review_rounds").update({
       status: "closed", closed_by: closedBy, closed_at: new Date().toISOString(),

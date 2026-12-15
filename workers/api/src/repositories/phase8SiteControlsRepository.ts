@@ -173,7 +173,7 @@ export class Phase8SiteControlsRepository {
     await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: RA bills are restricted to the owner organization.");
     const { results } = await this.db
       .prepare(
-        `SELECT id, project_id, no, subcontractor, scope, bill_amount, cumulative, retention_pct, paid_amount, status, bill_date
+        `SELECT id, project_id, no, subcontractor, scope, bill_amount, cumulative, retention_pct, paid_amount, status, bill_date, retention_released, retention_released_at
          FROM ra_bills
          WHERE project_id = ?
          ORDER BY bill_date DESC`
@@ -194,28 +194,46 @@ export class Phase8SiteControlsRepository {
       billAmount: number;
       cumulative?: number;
       retentionPct?: number;
+      mbIds?: string[];
       billDate?: string;
     }
   ) {
     assertWriteRole(ctx);
     await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: Only the owner organization can create RA bills.");
-    await this.db
-      .prepare(
-        `INSERT INTO ra_bills (id, project_id, no, subcontractor, scope, bill_amount, cumulative, retention_pct, paid_amount, status, bill_date)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'submitted', COALESCE(?, date('now')))`
-      )
-      .bind(
-        input.id,
-        projectId,
-        input.no.trim(),
-        input.subcontractor || null,
-        input.scope || null,
-        Math.round(input.billAmount),
-        input.cumulative ?? null,
-        input.retentionPct ?? 5,
-        input.billDate || null
-      )
-      .run();
+    const ids = input.mbIds === undefined ? [] : input.mbIds;
+    const retention = input.retentionPct ?? 5;
+    if (!Array.isArray(ids) || ids.length > 200 || ids.some(id => typeof id !== "string" || !id.trim())
+        || new Set(ids).size !== ids.length || !Number.isSafeInteger(Math.round(input.billAmount * 100))
+        || !Number.isFinite(retention) || retention < 0 || retention > 100
+        || input.billAmount < 0.005 || typeof input.no !== "string" || !input.no.trim()) {
+      return { error: "Invalid RA bill number, amount or measurement selection.", status: 400 };
+    }
+    const insert = `INSERT INTO ra_bills (id, project_id, no, subcontractor, scope, bill_amount, cumulative, retention_pct, paid_amount, status, bill_date)`;
+    const params = [
+      input.id, projectId, input.no.trim(), input.subcontractor || null, input.scope || null,
+      input.billAmount, input.cumulative ?? null, retention, input.billDate || null,
+    ];
+    if (!ids.length) {
+      await this.db.prepare(`${insert} VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'submitted', COALESCE(?, date('now')))`).bind(...params).run();
+    } else {
+      // The insert and link run as one D1 transaction. Recheck the selection
+      // inside the insert to reject a stale or partially available quote.
+      const selection = `project_id = ? AND ra_bill_id IS NULL AND status = 'verified'
+        AND amount IS NOT NULL AND id IN (SELECT value FROM json_each(?))`;
+      const selected = [projectId, JSON.stringify(ids)];
+      const [created] = await this.db.batch([
+        this.db.prepare(`${insert} SELECT ?, ?, ?, ?, ?, ROUND(?, 2), ?, ?, 0, 'submitted', COALESCE(?, date('now'))
+          WHERE EXISTS (SELECT COUNT(*) FROM measurement_book WHERE ${selection}
+          HAVING COUNT(*) = ? AND ROUND(SUM(amount), 2) = ROUND(?, 2))`)
+          .bind(...params, ...selected, ids.length, input.billAmount),
+        this.db.prepare(`UPDATE measurement_book SET ra_bill_id = ?, status = 'billed'
+          WHERE ${selection} AND EXISTS (SELECT 1 FROM ra_bills WHERE id = ? AND project_id = ?)`)
+          .bind(input.id, ...selected, input.id, projectId),
+      ]);
+      if (!created.meta.changes) {
+        return { error: "Measurements unavailable or total changed. Refresh and reselect entries.", status: 409 };
+      }
+    }
     return { id: input.id };
   }
 
@@ -227,6 +245,9 @@ export class Phase8SiteControlsRepository {
   ): Promise<boolean> {
     assertWriteRole(ctx);
     await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: Only the owner organization can update RA bills.");
+    if (!ctx.isAdmin && !["orgadmin", "superadmin"].includes(ctx.role)) {
+      throw new TenantSecurityError("Administrator required for RA bill approvals and settlement.");
+    }
     const res = await this.db
       .prepare(
         `UPDATE ra_bills

@@ -160,7 +160,8 @@ describe("Cloudflare Phase 8 Site Controls Repository", () => {
     expect(state.changeOrders[0].status).toBe("approved");
 
     await repo.createRaBill(ctxOwner, "proj_1", { id: "ra_1", no: "RA-01", billAmount: 250000 });
-    expect(await repo.updateRaBillStatus(ctxOwner, "proj_1", "ra_1", { status: "paid", paidAmount: 237500 })).toBe(true);
+    await expect(repo.updateRaBillStatus(ctxOwner, "proj_1", "ra_1", { status: "approved" })).rejects.toThrow(TenantSecurityError);
+    expect(await repo.updateRaBillStatus({ ...ctxOwner, isAdmin: true }, "proj_1", "ra_1", { status: "paid", paidAmount: 237500 })).toBe(true);
     expect(state.raBills[0].paid_amount).toBe(237500);
 
     // Partner org can read RFI & change orders, while RA bills stay owner-org only

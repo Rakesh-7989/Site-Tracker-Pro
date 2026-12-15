@@ -1,4 +1,5 @@
-﻿// SiteTrack Pro — Platform Support Tickets admin view.
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+// SiteTrack Pro — Platform Support Tickets admin view.
 
 import { useCallback, useEffect, useState } from "react";
 import { useCan } from "@/auth";
@@ -52,10 +53,10 @@ export function PlatformSupportView(): JSX.Element {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setLoading(false); return; }
     const [tRes, oRes] = await Promise.all([
-      listSupportTickets(client),
-      listOrgsBrief(client),
+      listSupportTickets(client as TypedSupabaseClient),
+      listOrgsBrief(client as TypedSupabaseClient),
     ]);
     if (tRes.ok) { setTickets(tRes.data); if (tRes.data.length) setActive(a => a ?? tRes.data[0].id); }
     else setError(tRes.error);

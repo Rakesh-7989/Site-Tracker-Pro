@@ -73,14 +73,9 @@ export async function ensureDesignWorkflow(client: Client, projectId: string): P
 export async function advanceDesignWorkflow(client: Client, projectId: string, to?: DesignStageId): Promise<Result<{ ok: true }>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const existingRes = await getDesignWorkflow(client, projectId);
-      if (!existingRes.ok) return existingRes;
-      const current = existingRes.data?.stageOrder ?? 0;
-      const targetOrder = to ? designStageIndex(to) : Math.min(current + 1, MAX_DESIGN_STAGE_ORDER);
-      const next = Math.max(Math.min(targetOrder, MAX_DESIGN_STAGE_ORDER), current);
-      const res = await cloudflareApi.upsertDesignWorkflow(projectId, { stageOrder: next });
-      if (!res.ok) return er(res.error ?? "Failed to advance design workflow");
-      return ok({ ok: true });
+      return cloudflareApi.action("design", "workflow", {
+        projectId, op: "advance", target: to ? designStageIndex(to) : undefined,
+      });
     }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const existingRes = await getDesignWorkflow(client, projectId);
@@ -117,14 +112,9 @@ export async function resetDesignWorkflow(client: Client, projectId: string): Pr
 async function touchDesignWorkflow(client: Client, projectId: string, patch: Record<string, unknown>): Promise<Result<{ ok: true }>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.upsertDesignWorkflow(projectId, {
-        stageOrder: typeof patch.stage_order === "number" ? patch.stage_order : undefined,
-        reviewNote: typeof patch.review_note === "string" ? patch.review_note : null,
-        reviewedBy: typeof patch.reviewed_by === "string" ? patch.reviewed_by : null,
-        approvedBy: typeof patch.approved_by === "string" ? patch.approved_by : null,
-      });
-      if (!res.ok) return er(res.error ?? "Failed to update design workflow");
-      return ok({ ok: true });
+      const op = patch.approved_by ? "approve" : patch.stage_order === 0 ? "reset" :
+        typeof patch.review_note === "string" ? "review" : "ensure";
+      return cloudflareApi.action("design", "workflow", { projectId, op, note: patch.review_note });
     }
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client

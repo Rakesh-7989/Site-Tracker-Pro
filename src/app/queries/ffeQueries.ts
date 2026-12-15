@@ -339,6 +339,7 @@ export async function upsertFfeEntry(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setFfeStatus(client: any, id: string, status: FfeStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "setFfeStatus", { id, status });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("ffe_entries").update({ status }).eq("id", id);
     if (error) return dbe(error);
@@ -349,6 +350,7 @@ export async function setFfeStatus(client: any, id: string, status: FfeStatus): 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteFfeEntry(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "deleteFfeEntry", { id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("ffe_entries").delete().eq("id", id);
     if (error) return dbe(error);

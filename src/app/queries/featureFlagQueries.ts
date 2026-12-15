@@ -1,6 +1,7 @@
 // SiteTrack Pro — org feature flag queries.
 
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { readActiveOrgId } from "@/auth/activeOrgStore";
 import { cloudflareApi, cloudflareAuth, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type PResult<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -12,7 +13,8 @@ export async function getOrgIdFromMember(client: TypedSupabaseClient): Promise<P
     if (isCloudflareBackendEnabled()) {
       const me = await cloudflareAuth.me();
       if (!me.ok) return { ok: false, error: me.error || "Not authenticated." };
-      const orgId = me.organizations?.[0]?.id;
+      const selected = readActiveOrgId();
+      const orgId = me.organizations?.find(org => org.id === selected)?.id ?? me.organizations?.[0]?.id;
       if (!orgId) return { ok: false, error: "No org membership found." };
       return { ok: true, data: orgId };
     }

@@ -116,6 +116,7 @@ export async function updateRetainer(client: any, id: string, patch: {
   status?: RetainerStatus;
 }): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "updateRetainer", { ...patch, id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {};
     if (patch.title !== undefined) row.title = patch.title;
@@ -138,6 +139,7 @@ export async function setRetainerStatus(client: any, id: string, status: Retaine
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteRetainer(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deleteRetainer", { id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("retainers").delete().eq("id", id);
     if (error) return dbe(error);

@@ -118,7 +118,7 @@ export class PhaseCParityRepository {
     await assertProjectReadable(this.db, ctx, projectId);
     const { results } = await this.db
       .prepare(
-        `SELECT rc.*, u.name AS profile_name
+        `SELECT rc.*, u.full_name AS profile_name
          FROM rate_cards rc LEFT JOIN users u ON u.id = rc.profile_id
          WHERE rc.project_id = ? ORDER BY rc.effective_from DESC LIMIT 200`
       )

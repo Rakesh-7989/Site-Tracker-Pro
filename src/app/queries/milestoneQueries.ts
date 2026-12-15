@@ -79,7 +79,7 @@ export async function createMilestone(
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create milestone" };
       return { ok: true, data: { id: String(cf.data.id) } };
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client
       .from("milestones")
       .insert({
@@ -105,11 +105,12 @@ export async function setMilestoneStatus(
 ): Promise<MQResult<{ ok: true }>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.updateMilestoneStatus(opts?.projectId ?? "", id, status);
-      if (!cf.ok) return { ok: false, error: cf.error || "Failed to update milestone status" };
-      return { ok: true, data: { ok: true } };
+      const result = await cloudflareApi.action<{ ok: true } | { conflict: true }>("site", "status", { table: "milestones", id, status, ...opts });
+      if (!result.ok) return result;
+      if ("conflict" in result.data) return versionedUpdateOutcome({ data: [], error: null }, opts?.expectedVersion);
+      return { ok: true, data: result.data };
     }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (!client) return { ok: false, error: "Backend not configured." };
     const patch = {
       status,
       completed_date: status === "completed" ? new Date().toISOString().slice(0, 10) : null,
@@ -139,12 +140,8 @@ export async function deleteMilestone(
   projectId?: string,
 ): Promise<MQResult<{ ok: true }>> {
   try {
-    if (isCloudflareBackendEnabled() && projectId) {
-      const cf = await cloudflareApi.deleteMilestone(projectId, id);
-      if (!cf.ok) return { ok: false, error: cf.error || "Failed to delete milestone" };
-      return { ok: true, data: { ok: true } };
-    }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "delete", { table: "milestones", id, projectId });
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { error } = await client.from("milestones").delete().eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

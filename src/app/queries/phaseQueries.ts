@@ -101,6 +101,7 @@ export async function updateFeePhase(client: any, id: string, patch: {
   dueDate?: string | null; completedDate?: string | null; sortOrder?: number;
 }): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "updateFeePhase", { ...patch, id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {};
     if (patch.title !== undefined) row.title = patch.title;
@@ -124,6 +125,7 @@ export function setFeePhaseStatus(client: any, id: string, status: PhaseStatus):
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteFeePhase(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deleteFeePhase", { id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("fee_phases").delete().eq("id", id);
     if (error) return dbe(error);

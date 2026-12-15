@@ -1,3 +1,4 @@
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 // SiteTrack Pro — v4 Phase C1-C3: consultancy inspection/audit + reports.
 // DB: inspection_checklists / inspection_results / consultancy_reports (migration 163).
 // RLS: read = project member; insert/update = managers + org admin (audit:manage).
@@ -103,6 +104,10 @@ function mapChecklist(r: Record<string, unknown>): InspectionChecklist {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listChecklists(client: any, projectId: string): Promise<Result<InspectionChecklist[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("procurement", "listChecklists", { projectId });
+      return res.ok ? { ok: true, data: res.data.map(mapChecklist) } : res;
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("inspection_checklists")
@@ -123,6 +128,7 @@ export async function upsertChecklist(client: any, input: {
   status?: ChecklistStatus;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("procurement", "upsertChecklist", { ...input });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,
@@ -144,6 +150,7 @@ export async function upsertChecklist(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setChecklistStatus(client: any, id: string, status: ChecklistStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "setChecklistStatus", { id, status });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("inspection_checklists").update({ status }).eq("id", id);
     if (error) return dbe(error);
@@ -154,6 +161,7 @@ export async function setChecklistStatus(client: any, id: string, status: Checkl
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteChecklist(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deleteChecklist", { id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("inspection_checklists").delete().eq("id", id);
     if (error) return dbe(error);
@@ -193,6 +201,10 @@ function mapResult(r: Record<string, unknown>): InspectionResult {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listResults(client: any, checklistId: string): Promise<Result<InspectionResult[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("procurement", "listResults", { checklistId });
+      return res.ok ? { ok: true, data: res.data.map(mapResult) } : res;
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("inspection_results")
@@ -214,6 +226,7 @@ export async function upsertResult(client: any, input: {
   sortOrder?: number;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("procurement", "upsertResult", { ...input });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       checklist_id: input.checklistId,
@@ -236,6 +249,7 @@ export async function upsertResult(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setResultVerdict(client: any, id: string, result: ResultVerdict): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "setResultVerdict", { id, result });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("inspection_results").update({ result }).eq("id", id);
     if (error) return dbe(error);
@@ -246,6 +260,7 @@ export async function setResultVerdict(client: any, id: string, result: ResultVe
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteResult(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deleteResult", { id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("inspection_results").delete().eq("id", id);
     if (error) return dbe(error);
@@ -341,6 +356,10 @@ function mapReport(r: Record<string, unknown>): ConsultancyReport {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listReports(client: any, projectId: string): Promise<Result<ConsultancyReport[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("procurement", "listReports", { projectId });
+      return res.ok ? { ok: true, data: res.data.map(mapReport) } : res;
+    }
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("consultancy_reports")
@@ -365,6 +384,7 @@ export async function upsertReport(client: any, input: {
   periodTo?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("procurement", "upsertReport", { ...input });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,
@@ -390,6 +410,7 @@ export async function upsertReport(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setReportStatus(client: any, id: string, status: ReportStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "setReportStatus", { id, status });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("consultancy_reports").update({ status }).eq("id", id);
     if (error) return dbe(error);
@@ -400,6 +421,7 @@ export async function setReportStatus(client: any, id: string, status: ReportSta
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteReport(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deleteReport", { id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("consultancy_reports").delete().eq("id", id);
     if (error) return dbe(error);

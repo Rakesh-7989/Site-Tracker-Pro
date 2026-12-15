@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth, useCan, useOrgSwitcher } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
-import { memberProjectScope } from "@/app/queries/queries";
+import { listProjectsForOrg, memberProjectScope } from "@/app/queries/queries";
 import { Card, Button, Badge, Spinner, Alert, Icon } from "@/components/ui/atoms";
 import { Input, Select } from "@/components/ui/forms";
 import { DataTable, type Column } from "@/components/ui/DataTable";
@@ -45,15 +45,9 @@ export function HandoverPacketView(): JSX.Element {
   const loadProjects = useCallback(async () => {
     if (!activeOrg?.orgId) return;
     const client = await getClient();
-    if (!client) return;
-    const scope = memberProjectScope(session);
-    let q = client.from("projects").select("id, name").eq("org_id", activeOrg.orgId);
-    if (scope.mode === "member") {
-      if (scope.projectIds.length === 0) { setProjects([]); return; }
-      q = q.in("id", scope.projectIds);
-    }
-    const { data } = await q;
-    const pList = data ?? [];
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const result = await listProjectsForOrg(client as TypedSupabaseClient, activeOrg.orgId, memberProjectScope(session));
+    const pList = result.ok ? result.data : [];
     setProjects(pList);
     if (pList.length) setSelProject(pList[0].id);
   }, [activeOrg?.orgId, session]);
