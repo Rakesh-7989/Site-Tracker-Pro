@@ -2,7 +2,11 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "sitetrackpro",
   "compatibility_date": "2026-11-25",
+  "main": "workers/frontend/index.mjs",
+  "services": [{ "binding": "API", "service": "sitetrack-api" }],
   "assets": {
+    "binding": "ASSETS",
+    "run_worker_first": true,
     "directory": "./dist",
     "not_found_handling": "single-page-application"
   }

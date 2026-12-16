@@ -93,7 +93,34 @@ function emitAuthChange(signedIn: boolean): void {
 
 const TOKEN_KEY = "sitetrack_cf_token";
 
+async function redeemAuthLink(path: "verify-magic-link" | "reset-password", body: { token: string; newPassword?: string }) {
+  try {
+    const response = await fetch(`${API_BASE}/auth/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json() as { ok?: boolean; token?: string; error?: string };
+    if (!response.ok || data.ok !== true) return { ok: false, error: data.error || "Invalid or expired link" };
+    if (path === "verify-magic-link") {
+      if (!data.token) return { ok: false, error: "Missing session token" };
+      cloudflareAuth.setToken(data.token);
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Could not verify this link. Please try again." };
+  }
+}
+
 export const cloudflareAuth = {
+  verifyMagicLink(token: string) {
+    return redeemAuthLink("verify-magic-link", { token });
+  },
+
+  confirmPasswordReset(token: string, newPassword: string) {
+    return redeemAuthLink("reset-password", { token, newPassword });
+  },
+
   getToken(): string | null {
     if (typeof localStorage === "undefined") return null;
     return localStorage.getItem(TOKEN_KEY);

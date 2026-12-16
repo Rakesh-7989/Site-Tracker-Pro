@@ -135,6 +135,7 @@ export const router = createBrowserRouter(guardRoutes([
   { path: "/staff/login", element: <StaffLoginScreen /> },
   { path: "/admin/login", element: <Navigate to="/staff/login" replace /> },
   { path: "/auth/reset", element: <ResetPasswordView /> },
+  { path: "/reset-password", element: <ResetPasswordView /> },
   { path: "/auth/change-password", element: <ChangePasswordView /> },
   { path: "/staff/join", element: <StaffJoinView /> },
   { path: "/profile/complete", element: <ProfileCompleteView /> },

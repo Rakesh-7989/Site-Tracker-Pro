@@ -6,7 +6,8 @@
 // dashboard/admin console. Password + magic-link tabs; OTP fallback for the
 // magic link. /login is org-only; /staff/login is platform-staff-only.
 
-import { useEffect, useState } from "react";
+import { cloudflareAuth, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useLocation, Navigate } from "react-router-dom";
 
 import {
@@ -85,6 +86,24 @@ export function LoginScreenV3({ lane = "org" }: LoginScreenV3Props = {}): JSX.El
       setStatus({ kind: "error", msg: detail ? `${t("auth.errSessionLoad")} (${detail})` : t("auth.errSessionLoad") });
     }
   }, [location.search, status.kind, t]);
+
+  // A one-time token must only be exchanged once, including in StrictMode.
+  const lastMagicToken = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isCloudflareBackendEnabled() || lane !== "org") return;
+    const params = new URLSearchParams(location.search);
+    const token = params.get("magic_token");
+    if (!token || lastMagicToken.current === token) return;
+    lastMagicToken.current = token;
+    params.delete("magic_token");
+    navigate({ pathname: location.pathname, search: params.toString() }, { replace: true });
+    if (session) return;
+    setStatus({ kind: "busy" });
+    void cloudflareAuth.verifyMagicLink(token).then(async result => {
+      if (result.ok && await refresh()) return;
+      setStatus({ kind: "error", msg: result.error || t("auth.errSignInFailed") });
+    }).catch(() => setStatus({ kind: "error", msg: t("auth.errSignInFailed") }));
+  }, [lane, location.pathname, location.search, navigate, refresh, session, t]);
 
   // Email-confirmation callback outcome: GoTrue redirects back with the
   // session in the URL fragment (#access_token=… — consumed by supabase-js)

@@ -484,7 +484,7 @@ export default {
           .first<{ id: string; email: string }>();
         if (user) {
           const token = await issueOneTimeToken(env.CACHE, "reset", { userId: user.id }, 900);
-          const link = `https://sitetrackpro.in/reset-password?token=${encodeURIComponent(token)}`;
+          const link = `https://sitetrackpro.in/auth/reset?token=${encodeURIComponent(token)}`;
           const sent = await sendTransactionalEmail(env, {
             to: user.email,
             subject: "Reset your SiteTrack Pro password",

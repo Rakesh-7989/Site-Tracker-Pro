@@ -4,7 +4,7 @@
  *
  * Exports core tables from Supabase Postgres (organizations, profiles/users,
  * org_members, projects, project_members) and batch-inserts them into
- * Cloudflare D1 via the REST API using `INSERT OR IGNORE` so existing D1 rows
+ * Cloudflare D1 via the REST API using `primary-key conflict skipping` so existing D1 rows
  * are never overwritten.
  *
  * Defaults to --dry-run. Pass --apply to write to D1.
@@ -12,6 +12,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import pg from "pg";
 
 const MAX_PARAMS_PER_STMT = 90;
@@ -25,7 +26,7 @@ Usage:
 
 Options:
   --dry-run             Export from Supabase and print batch plan without writing to D1 (default)
-  --apply               Execute INSERT OR IGNORE batches against Cloudflare D1 REST API
+  --apply               Execute primary-key conflict skipping batches against Cloudflare D1 REST API
   --batch-size <n>      Max rows per INSERT statement (default: 20, auto-clamped for SQLite param limits)
   -h, --help            Show this help message and exit
 
@@ -35,7 +36,7 @@ Environment Variables (process.env or .env.local):
   CLOUDFLARE_ACCOUNT_ID    Cloudflare Account ID (required for --apply)
   CLOUDFLARE_D1_DATABASE_ID Cloudflare D1 Database UUID (required for --apply)
 
-Tables Migrated (in FK order, INSERT OR IGNORE):
+Tables Migrated (in FK order, primary-key conflict skipping):
   1. users            (from public.profiles + auth.users.email)
   2. profiles         (from public.profiles)
   3. organizations    (from public.organizations)
@@ -115,7 +116,7 @@ function toIntBool(val) {
   return val ? 1 : 0;
 }
 
-function buildInsertBatches(table, columns, rows, maxBatchRows) {
+export function buildInsertBatches(table, columns, rows, maxBatchRows) {
   if (rows.length === 0) return [];
   const safeBatchSize = Math.max(
     1,
@@ -128,7 +129,8 @@ function buildInsertBatches(table, columns, rows, maxBatchRows) {
   for (let i = 0; i < rows.length; i += safeBatchSize) {
     const slice = rows.slice(i, i + safeBatchSize);
     const placeholders = slice.map(() => rowPlaceholder).join(", ");
-    const sql = `INSERT OR IGNORE INTO ${table} (${colList}) VALUES ${placeholders};`;
+    const key = { org_members: "org_id, profile_id", project_members: "project_id, profile_id" }[table] ?? "id";
+    const sql = `INSERT INTO ${table} (${colList}) VALUES ${placeholders} ON CONFLICT (${key}) DO NOTHING;`;
     const params = [];
     for (const row of slice) {
       for (const val of row) {
@@ -161,10 +163,36 @@ async function queryD1(env, sql, params) {
   }
 
   const first = Array.isArray(body.result) ? body.result[0] : body.result;
-  return first?.meta?.changes ?? 0;
+  if (!first?.success || !Number.isInteger(first.meta?.changes)) {
+    throw new Error("D1 returned no confirmed statement change count");
+  }
+  return first.meta.changes;
 }
 
-async function exportCoreTables(client) {
+// Managers must exist before their reports even across single-row D1 requests.
+function orderUsers(rows) {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const ordered = [];
+  const visiting = new Set();
+  const done = new Set();
+  function visit(row) {
+    if (done.has(row.id)) return;
+    if (visiting.has(row.id)) throw new Error("Cyclic staff hierarchy");
+    visiting.add(row.id);
+    if (row.staff_manager_id) {
+      const manager = byId.get(row.staff_manager_id);
+      if (!manager) throw new Error("Missing staff manager");
+      visit(manager);
+    }
+    visiting.delete(row.id);
+    done.add(row.id);
+    ordered.push(row);
+  }
+  rows.forEach(visit);
+  return ordered;
+}
+
+export async function exportCoreTables(client) {
   // 1. Profiles + auth.users email -> D1 users + profiles
   const profilesRes = await client.query(`
     SELECT
@@ -194,7 +222,7 @@ async function exportCoreTables(client) {
     ORDER BY p.created_at ASC NULLS LAST, p.id ASC
   `);
 
-  const userRows = profilesRes.rows.map((r) => [
+  const userRows = orderUsers(profilesRes.rows).map((r) => [
     r.id,
     r.email,
     null, // password_hash is not exported from Supabase auth
@@ -203,6 +231,8 @@ async function exportCoreTables(client) {
     r.avatar || null,
     toIntBool(r.is_staff),
     toIso(r.created_at),
+    r.is_staff ? r.staff_tier ?? null : null,
+    r.is_staff ? r.staff_manager_id ?? null : null,
   ]);
 
   const profileRows = profilesRes.rows.map((r) => [
@@ -280,7 +310,7 @@ async function exportCoreTables(client) {
       id, org_id, name, type, description, location, lat, lng,
       status, progress, budget, contract_value, actual_cost,
       committed_cost, earned_value, wip_value, cost_to_complete,
-      forecast_final_cost, start_date, expected_end_date,
+      forecast_final_cost, start_date::text AS start_date, expected_end_date::text AS expected_end_date,
       client_name, client_email, architect_id, archived_at,
       created_at, updated_at
     FROM public.projects
@@ -289,10 +319,15 @@ async function exportCoreTables(client) {
 
   let skippedProjects = 0;
   const projectRows = [];
+  const excludedProjects = new Set();
   for (const r of projectsRes.rows) {
     if (!r.org_id) {
+      excludedProjects.add(r.id);
       skippedProjects++;
       continue;
+    }
+    if (r.status != null && !["draft", "active", "on_hold", "completed", "archived"].includes(r.status)) {
+      throw new Error(`Unsupported D1 project status: ${r.status}. Resolve before importing.`);
     }
     projectRows.push([
       r.id,
@@ -331,7 +366,8 @@ async function exportCoreTables(client) {
     ORDER BY assigned_at ASC NULLS LAST, project_id ASC, profile_id ASC
   `);
 
-  const projectMemberRows = projectMembersRes.rows.map((r) => [
+  const eligibleMembers = projectMembersRes.rows.filter(row => !excludedProjects.has(row.project_id));
+  const projectMemberRows = eligibleMembers.map((r) => [
     r.project_id,
     r.profile_id,
     r.role || "viewer",
@@ -342,12 +378,13 @@ async function exportCoreTables(client) {
 
   return {
     skippedProjects,
+    skippedProjectMembers: projectMembersRes.rows.length - eligibleMembers.length,
     tables: [
       {
         name: "users",
         columns: [
           "id", "email", "password_hash", "full_name", "phone",
-          "avatar_url", "is_platform_admin", "created_at",
+          "avatar_url", "is_platform_admin", "created_at", "staff_tier", "staff_manager_id",
         ],
         rows: userRows,
       },
@@ -435,12 +472,18 @@ async function main() {
     }
   }
 
-  const modeLabel = opts.apply ? "APPLY (INSERT OR IGNORE -> D1)" : "DRY-RUN (no writes to D1)";
+  const modeLabel = opts.apply ? "APPLY (primary-key conflict skipping -> D1)" : "DRY-RUN (no writes to D1)";
   console.log(`\n── Supabase -> Cloudflare D1 Migration [${modeLabel}] ──\n`);
 
+  // pg connection-string SSL options override the explicit TLS object.
+  // Use NODE_EXTRA_CA_CERTS for a private Supabase CA.
+  const source = new URL(env.dbUrl);
+  for (const key of ["ssl", "sslmode", "sslcert", "sslkey", "sslrootcert"]) {
+    source.searchParams.delete(key);
+  }
   const client = new pg.Client({
-    connectionString: env.dbUrl,
-    ssl: { rejectUnauthorized: false },
+    connectionString: source.toString(),
+    ssl: { rejectUnauthorized: true },
   });
 
   try {
@@ -452,13 +495,15 @@ async function main() {
 
   let exported;
   try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     exported = await exportCoreTables(client);
+    await client.query("COMMIT");
   } finally {
     await client.end().catch(() => {});
   }
 
   if (exported.skippedProjects > 0) {
-    console.log(`  WARN Skipped ${exported.skippedProjects} project(s) with NULL org_id.`);
+    console.log(`  WARN Skipped ${exported.skippedProjects} project(s) with NULL org_id and ${exported.skippedProjectMembers} related membership(s).`);
   }
 
   let totalRows = 0;
@@ -492,7 +537,7 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((err) => {
   console.error("Migration failed:", err?.message || err);
   process.exit(1);
 });

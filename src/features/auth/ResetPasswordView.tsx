@@ -7,7 +7,8 @@
 // user too (changing their password while signed in).
 
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { cloudflareAuth, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { Card, Button, Icon, Spinner } from "@/components/ui/atoms";
 import * as supabaseLib from "../../lib/supabase/supabase";
@@ -21,6 +22,9 @@ type Phase = "checking" | "form" | "done" | "invalid";
 
 export function ResetPasswordView(): JSX.Element {
   const navigate = useNavigate();
+  const location = useLocation();
+  const cloudflare = isCloudflareBackendEnabled();
+  const [token] = useState(() => new URLSearchParams(location.search).get("token"));
   const [phase, setPhase] = useState<Phase>("checking");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -29,6 +33,10 @@ export function ResetPasswordView(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (cloudflare) {
+      setPhase(token ? "form" : "invalid");
+      return;
+    }
     let cancelled = false;
     void (async () => {
       const lib = await authLib();
@@ -41,17 +49,22 @@ export function ResetPasswordView(): JSX.Element {
       setPhase(data?.session?.user ? "form" : "invalid");
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [cloudflare, token]);
 
   const submit = async () => {
+    if (busy) return;
     setError(null);
     if (password.length < 8) return setError("Password must be at least 8 characters.");
     if (password !== confirm) return setError("The two passwords don't match.");
     setBusy(true);
-    const lib = await authLib();
-    const res = await lib.updatePassword(password);
+    const res = cloudflare
+      ? await cloudflareAuth.confirmPasswordReset(token || "", password)
+      : await (await authLib()).updatePassword(password);
     setBusy(false);
-    if (res.ok) setPhase("done");
+    if (res.ok) {
+      if (cloudflare) navigate(location.pathname, { replace: true });
+      setPhase("done");
+    }
     else setError(res.error ?? "Could not update your password.");
   };
 
@@ -120,8 +133,8 @@ export function ResetPasswordView(): JSX.Element {
           <div>
             <div className="w-14 h-14 rounded-2xl bg-success-tint text-success grid place-items-center mx-auto mb-3"><Icon name="check" size={28} /></div>
             <h1 className="font-display text-lg font-bold text-center">Password updated 🎉</h1>
-            <p className="text-sm text-fg-secondary mt-2 text-center">Your new password is set. You're signed in.</p>
-            <Button fullWidth size="lg" className="mt-4" onClick={() => navigate("/dashboard")}>Continue to your workspace</Button>
+            <p className="text-sm text-fg-secondary mt-2 text-center">Your new password is set. {cloudflare ? "Sign in with your new password." : "You're signed in."}</p>
+            <Button fullWidth size="lg" className="mt-4" onClick={() => navigate(cloudflare ? "/login" : "/dashboard")}>{cloudflare ? "Sign in" : "Continue to your workspace"}</Button>
           </div>
         )}
       </Card>
