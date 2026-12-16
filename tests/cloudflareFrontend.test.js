@@ -31,3 +31,13 @@ it("keeps API errors separate from navigation and preserves asset headers", asyn
   expect(asset.headers.get("content-type")).toContain("javascript");
   expect(asset.headers.get("etag")).toBe("abc");
 });
+
+it("uses Workers SPA fallback without a recursive index.html rewrite", async () => {
+  const { existsSync, readFileSync } = await import("node:fs");
+  const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+  expect(config.assets.not_found_handling).toBe("single-page-application");
+  if (existsSync("public/_redirects")) {
+    expect(readFileSync("public/_redirects", "utf8"))
+      .not.toMatch(/^\s*\/\*\s+\/index(?:\.html)?\s+200\b/m);
+  }
+});
