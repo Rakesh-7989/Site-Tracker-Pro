@@ -10,7 +10,7 @@
  * Defaults to --dry-run. Pass --apply to write to D1.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
@@ -143,7 +143,7 @@ export function buildInsertBatches(table, columns, rows, maxBatchRows) {
   return batches;
 }
 
-async function queryD1(env, sql, params) {
+async function requestD1(env, sql, params) {
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${env.cfAccountId}/d1/database/${env.cfD1Id}/query`;
   const res = await fetch(endpoint, {
     method: "POST",
@@ -163,7 +163,23 @@ async function queryD1(env, sql, params) {
   }
 
   const first = Array.isArray(body.result) ? body.result[0] : body.result;
-  if (!first?.success || !Number.isInteger(first.meta?.changes)) {
+  if (!first?.success) throw new Error("D1 did not confirm statement success");
+  return first;
+}
+
+export async function requireCurrentLedger(env) {
+  const dir = new URL("../../cloudflare/database/migrations/", import.meta.url);
+  const expected = readdirSync(dir).filter(name => name.endsWith(".sql")).sort();
+  const result = await requestD1(env, "SELECT name FROM d1_migrations ORDER BY id", []);
+  const applied = result.results?.map(row => row.name);
+  if (!expected.length || JSON.stringify(applied) !== JSON.stringify(expected)) {
+    throw new Error("D1 migration ledger differs from this release. Reconcile on a clone before importing. Do not replay migrations blindly.");
+  }
+}
+
+async function queryD1(env, sql, params) {
+  const first = await requestD1(env, sql, params);
+  if (!Number.isInteger(first.meta?.changes)) {
     throw new Error("D1 returned no confirmed statement change count");
   }
   return first.meta.changes;
@@ -326,7 +342,7 @@ export async function exportCoreTables(client) {
       skippedProjects++;
       continue;
     }
-    if (r.status != null && !["draft", "active", "on_hold", "completed", "archived"].includes(r.status)) {
+    if (r.status != null && !["draft", "active", "on_hold", "paused", "deactivated", "cancelled", "completed", "archived"].includes(r.status)) {
       throw new Error(`Unsupported D1 project status: ${r.status}. Resolve before importing.`);
     }
     projectRows.push([
@@ -472,6 +488,7 @@ async function main() {
     }
   }
 
+  if (opts.apply) await requireCurrentLedger(env);
   const modeLabel = opts.apply ? "APPLY (primary-key conflict skipping -> D1)" : "DRY-RUN (no writes to D1)";
   console.log(`\n── Supabase -> Cloudflare D1 Migration [${modeLabel}] ──\n`);
 
@@ -531,7 +548,7 @@ async function main() {
   }
 
   if (opts.dryRun) {
-    console.log(`\nDry-run complete: ${totalRows} total row(s) ready. Pass --apply to write to D1.\n`);
+    console.log(`\nDry-run complete: ${totalRows} source row(s) planned. Target schema and existing rows were not checked.\n`);
   } else {
     console.log(`\nMigration complete: ${totalRows} row(s) processed, ${totalInserted} new row(s) inserted.\n`);
   }

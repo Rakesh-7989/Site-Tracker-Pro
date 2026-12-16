@@ -19,7 +19,7 @@ function plan(status = "active", manager = "boss") {
   return exportCoreTables({ query: async () => ({ rows: tables.shift() }) });
 }
 
-it.each(["paused", "cancelled", "deactivated"])("blocks unsupported status %s before writes", async status => {
+it.each(["unknown", "canceled", "deleted"])("blocks unsupported status %s before writes", async status => {
   await expect(plan(status)).rejects.toThrow("Unsupported D1 project status");
 });
 
@@ -36,12 +36,13 @@ it.skipIf(!sqlite)("imports staff in FK order, excludes orphan memberships and o
       db.exec(readFileSync(dir + "/" + file, "utf8"));
     }
     db.exec("PRAGMA foreign_keys = ON");
-    const data = await plan();
+    const data = await plan("cancelled");
     expect(data.skippedProjectMembers).toBe(1);
     const apply = () => data.tables.flatMap(({ name, columns, rows }) =>
       buildInsertBatches(name, columns, rows, 1).map(({ sql, params }) => db.prepare(sql).run(...params).changes)
     );
     apply();
+    expect(db.prepare("SELECT status FROM projects WHERE id='kept'").get().status).toBe("cancelled");
     expect(apply().every(changes => changes === 0)).toBe(true);
     expect(db.prepare("SELECT staff_tier, staff_manager_id FROM users WHERE id='report'").get())
       .toEqual({ staff_tier: "member", staff_manager_id: "boss" });

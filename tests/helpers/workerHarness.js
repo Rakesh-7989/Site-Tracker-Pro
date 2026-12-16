@@ -88,12 +88,17 @@ export function createWorkerHarness() {
       },
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
-    const tasks = [];
-    const response = await worker.fetch(req, env, { waitUntil: task => tasks.push(task) });
-    await Promise.all(tasks);
+    const response = await fetchRequest(req);
     const result = response.headers.get("Content-Type")?.includes("application/json")
       ? await response.clone().json() : await response.clone().text();
     return { status: response.status, body: result, response };
   }
-  return { sql, env, request, close: () => sql.close() };
+  async function fetchRequest(req) {
+    const tasks = [];
+    const response = await worker.fetch(req, env, { waitUntil: task => tasks.push(task) });
+    await Promise.all(tasks);
+    return response;
+  }
+
+  return { sql, env, request, fetch: fetchRequest, close: () => sql.close() };
 }
