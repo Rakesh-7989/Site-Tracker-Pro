@@ -23,23 +23,28 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
       - name: Deploy preview to Vercel (staging)
         id: preview
         run: |
-          OUT="$(npx vercel@latest --yes --token ${{ secrets.VERCEL_TOKEN }} 2>&1)"
-          echo "$OUT"
-          URL="$(printf '%s' "$OUT" | grep -oE 'https://[a-zA-Z0-9-]+\.vercel\.app' | tail -1)"
-          echo "STAGING_URL=$URL" >> "$GITHUB_ENV"
+          # The CLI writes the deployment URL to stdout and progress to stderr.
+          URL="$(npx vercel@latest --yes --token "$VERCEL_TOKEN")"
+          if [[ ! "$URL" =~ ^https://[a-zA-Z0-9-]+\.vercel\.app$ ]]; then
+            echo "::error::Expected a Vercel preview URL. Stopping before the smoke probe."
+            exit 1
+          fi
           echo "url=$URL" >> "$GITHUB_OUTPUT"
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       - name: Staging smoke probe
-        run: npm run prod:smoke -- "${{ steps.preview.outputs.url }}"
+        env:
+          PREVIEW_URL: ${{ steps.preview.outputs.url }}
+        run: npm run prod:smoke -- "${PREVIEW_URL:?Missing preview URL}"
 
   deploy:
     runs-on: ubuntu-latest
@@ -50,7 +55,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
@@ -84,13 +89,13 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.config.outputs.enabled == 'true'
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
         if: steps.config.outputs.enabled == 'true'
       - name: Deploy Cloudflare Worker API
         if: steps.config.outputs.enabled == 'true'
-        run: npx wrangler deploy --config workers/api/wrangler.jsonc
+        run: npx --yes wrangler@4.174.0 deploy --config workers/api/wrangler.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
