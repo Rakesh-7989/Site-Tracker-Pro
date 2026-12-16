@@ -13,6 +13,7 @@ import { PLAN_TIERS, formatINR } from "./plans";
 
  
 
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { getClient } from "@/lib/supabase/supabase";
 export function PayView(): JSX.Element {
   const { requestId = "" } = useParams();
@@ -31,7 +32,7 @@ export function PayView(): JSX.Element {
   useEffect(() => {
     void (async () => {
       const client = await getClient();
-      if (!client || !requestId) { setError("This payment link is invalid."); setLoading(false); return; }
+      if ((!client && !isCloudflareBackendEnabled()) || !requestId) { setError("This payment link is invalid."); setLoading(false); return; }
       const [reqRes, setRes] = await Promise.all([getSignupForPay(client, requestId), getPaymentSettings(client)]);
       if (reqRes.ok) {
         setFirm(reqRes.data.firmName); setPlan(reqRes.data.plan); setPaid(reqRes.data.paymentStatus === "paid");

@@ -9,6 +9,8 @@ import { DataTable } from "@/components/ui/DataTable";
 import { fmtRupees } from "@/app/queries/financeQueries";
 import { listWipAging, createWipEntry, updateWipEntry, computeWipAgingBuckets, type WipAgingEntry, type WipAgingBuckets, type WipCategory } from "@/app/queries/projectFinancialQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 
 const CATEGORIES: WipCategory[] = ["labor", "material", "equipment", "subcontractor"];
@@ -37,8 +39,8 @@ export function ProjectWipView({ projectId }: { projectId: string }): JSX.Elemen
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listWipAging(client, projectId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listWipAging(client as TypedSupabaseClient, projectId);
     if (res.ok) { setWip(res.data); setBuckets(computeWipAgingBuckets(res.data)); }
     else setError(res.error);
     setLoading(false);
@@ -84,8 +86,8 @@ export function ProjectWipView({ projectId }: { projectId: string }): JSX.Elemen
 
   const handleCreate = async () => {
     if (!formDescription.trim() || !Number.isFinite(Number(formAmount)) || Number(formAmount) <= 0) return;
-    const client = await getClient(); if (!client) return;
-    const res = await createWipEntry(client, {
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await createWipEntry(client as TypedSupabaseClient, {
       projectId, category: formCategory, description: formDescription.trim(),
       amount: Number(formAmount), incurredDate: formIncurredDate || undefined,
     });
@@ -94,8 +96,8 @@ export function ProjectWipView({ projectId }: { projectId: string }): JSX.Elemen
 
   const handleUpdate = async (id: string) => {
     if (!formDescription.trim() || !Number.isFinite(Number(formAmount)) || Number(formAmount) <= 0) return;
-    const client = await getClient(); if (!client) return;
-    const res = await updateWipEntry(client, id, {
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await updateWipEntry(client as TypedSupabaseClient, id, {
       category: formCategory, description: formDescription.trim(),
       amount: Number(formAmount), billedAmount: Number(formBilledAmount) || 0,
       status: formStatus,

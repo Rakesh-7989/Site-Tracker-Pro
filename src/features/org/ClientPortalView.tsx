@@ -9,6 +9,8 @@ import { listClientProjects, listClientNotifications, type ProjectBrief, type No
 
 
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 function PBar({ v }: { v: number }) {
   return (
     <div className="w-full h-2 bg-secondary rounded-full overflow-hidden">
@@ -31,10 +33,11 @@ export function ClientPortalView(): JSX.Element {
     (async () => {
       setError(null);
       const client = await getClient();
-      if (!client) { setError("Backend not configured."); setLoading(false); return; }
+      if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+      const c = client as TypedSupabaseClient;
       const [pRes, nRes] = await Promise.all([
-        listClientProjects(client, email),
-        listClientNotifications(client),
+        listClientProjects(c, email),
+        listClientNotifications(c),
       ]);
       if (pRes.ok) setProjects(pRes.data); else setError(pRes.error);
       if (nRes.ok) setNotifs(nRes.data); else setError(nRes.error);

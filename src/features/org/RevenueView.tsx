@@ -11,6 +11,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { useOrgSwitcher, useCan } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
 import { memberProjectScope } from "@/app/queries/queries";
@@ -41,12 +43,13 @@ export function RevenueView(): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     if (!activeOrg?.orgId) { setError("No active organization."); setLoading(false); return; }
-    const projectsRes = await listProjectsByType(client, activeOrg.orgId, undefined, memberProjectScope(session));
+    const typedClient = client as unknown as TypedSupabaseClient;
+    const projectsRes = await listProjectsByType(typedClient, activeOrg.orgId, undefined, memberProjectScope(session));
     if (!projectsRes.ok) { setError(projectsRes.error); setLoading(false); return; }
     const ids = projectsRes.data.map(p => p.id);
-    const [invRes, retRes] = await Promise.all([listOrgInvoices(client, ids), listOrgRetainers(client, ids)]);
+    const [invRes, retRes] = await Promise.all([listOrgInvoices(typedClient, ids), listOrgRetainers(typedClient, ids)]);
     if (!invRes.ok) { setError(invRes.error); setLoading(false); return; }
     if (!retRes.ok) { setError(retRes.error); setLoading(false); return; }
     setProjects(projectsRes.data);

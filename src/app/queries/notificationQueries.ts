@@ -27,6 +27,7 @@ export async function listNotifications(client: any, limit = 50): Promise<NResul
         readAt: r.read_at == null ? null : String(r.read_at), createdAt: String(r.created_at ?? ""),
       })) };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("notifications")
       .select("id, kind, title, body, link, read_at, created_at")
       .order("created_at", { ascending: false }).limit(limit);
@@ -47,13 +48,19 @@ export async function markRead(client: any, id: string): Promise<NResult<{ ok: t
       if (!cf.ok) return { ok: false, error: cf.error || "Failed to mark notification read" };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Database client unavailable." };
     const { error } = await client.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", id); if (error) return { ok: false, error: String(error.message ?? error) }; return { ok: true, data: { ok: true } };
   } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function markAllRead(client: any): Promise<NResult<{ ok: true }>> {
-  try { const { error } = await client.from("notifications").update({ read_at: new Date().toISOString() }).is("read_at", null); if (error) return { ok: false, error: String(error.message ?? error) }; return { ok: true, data: { ok: true } }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  try {
+    if (!client) return { ok: false, error: "Mark all read is not yet wired for Cloudflare." };
+    const { error } = await client.from("notifications").update({ read_at: new Date().toISOString() }).is("read_at", null);
+    if (error) return { ok: false, error: String(error.message ?? error) };
+    return { ok: true, data: { ok: true } };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -64,6 +71,7 @@ export async function unreadCount(client: any): Promise<number> {
       if (!cf.ok || !cf.data) return 0;
       return ((cf.data.notifications ?? []) as Array<Record<string, unknown>>).filter(r => r.read_at == null).length;
     }
+    if (!client) return 0;
     const { data, error } = await client.rpc("unread_notification_count"); if (error) return 0; return Number(data) || 0;
   } catch { return 0; }
 }
@@ -87,6 +95,7 @@ export async function listPaymentNotifications(client: any, limit = 50): Promise
       const kinds = new Set<string>(PAYMENT_NOTIFICATION_KINDS);
       return { ok: true, data: res.data.filter(n => kinds.has(n.kind)) };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("notifications")
       .select("id, kind, title, body, link, read_at, created_at")
       .in("kind", PAYMENT_NOTIFICATION_KINDS)
@@ -103,6 +112,7 @@ export async function listPaymentNotifications(client: any, limit = 50): Promise
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function checkOverduePayments(client: any): Promise<NResult<{ ok: true }>> {
   try {
+    if (!client) return { ok: false, error: "Overdue payment check is not yet wired for Cloudflare." };
     const { error } = await client.rpc("check_overdue_payments");
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

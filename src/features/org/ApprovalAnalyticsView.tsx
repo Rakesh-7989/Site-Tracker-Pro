@@ -9,6 +9,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { PlanGate, useOrgSwitcher, useCan } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
 import { memberProjectScope } from "@/app/queries/queries";
@@ -52,10 +54,10 @@ function ApprovalAnalyticsInner(): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     if (!activeOrg?.orgId) { setError("No active organization."); setLoading(false); return; }
     const scope = memberProjectScope(session);
-    const res = await listOrgApprovalDrawings(client, activeOrg.orgId, scope.mode === "member" ? scope.projectIds : null);
+    const res = await listOrgApprovalDrawings(client as TypedSupabaseClient, activeOrg.orgId, scope.mode === "member" ? scope.projectIds : null);
     if (res.ok) {
       setDrawings(res.data.drawings);
       setNameOf(() => res.data.projectName);

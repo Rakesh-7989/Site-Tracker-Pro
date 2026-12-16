@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const FRONTEND = process.argv[2] || "https://sitetrackpro.in";
+const CLOUDFLARE_API = (process.env.CLOUDFLARE_API_URL || "https://sitetrack-api.boyapatirakesh-mahespaddy.workers.dev").replace(/\/+$/, "");
 
 // Pull the public Supabase URL + anon key from the committed public config
 // (RLS-safe — same values every browser already downloads). The config lived
@@ -67,6 +68,12 @@ const checks = [
     let name = "";
     try { name = (await r.json()).name || ""; } catch { /* ignore */ }
     return { ok: r.status === 200 && name === "GoTrue", detail: `HTTP ${r.status}${name ? ` · ${name}` : ""}` };
+  }),
+  () => timed(`Worker    ${CLOUDFLARE_API}/api/health`, async () => {
+    const r = await fetchT(`${CLOUDFLARE_API}/api/health`);
+    let status = "";
+    try { status = (await r.json()).status || ""; } catch { /* ignore */ }
+    return { ok: r.status === 200 && status === "healthy", detail: `HTTP ${r.status}${status ? ` · ${status}` : ""}` };
   }),
 ];
 

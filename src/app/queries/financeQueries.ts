@@ -23,10 +23,14 @@ export function fmtCompactRupees(n: number): string {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function upd(client: any, table: string, id: string, patch: Record<string, unknown>): Promise<Result<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("finance", "updateRecord", { table, id, status: patch.status });
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from(table).update(patch).eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function del(client: any, table: string, id: string): Promise<Result<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("finance", "deleteRecord", { table, id });
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from(table).delete().eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
 
@@ -68,6 +72,7 @@ export async function listPOs(client: any, projectId: string): Promise<Result<Pu
         approvedAt: r.approved_at == null ? (r.issued_at == null ? null : String(r.issued_at)) : String(r.approved_at),
       })));
     }
+    if (!client) return ok([]);
     const { data, error } = await client.from("purchase_orders")
       .select("id, po_no, items, amount, status, delivery_date, vendor_id, vendor:vendor_id(name), quote_id, quote:quote_id(item_name), material_request_id, material_request:material_request_id(item), requested_by, requested:requested_by(name), approved_by, approved:approved_by(name), approved_at")
       .eq("project_id", projectId)
@@ -97,6 +102,7 @@ export async function createPO(client: any, input: { projectId: string; poNo: st
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create purchase order" };
       return ok({ id: String(cf.data.id) });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("purchase_orders").insert({ project_id: input.projectId, po_no: input.poNo, items: input.items || null, amount: input.amount, delivery_date: input.deliveryDate || null, vendor_id: input.vendorId || null, quote_id: input.quoteId || null, material_request_id: input.materialRequestId || null }).select("id").single();
     if (error) return dbe(error); return ok({ id: String(data.id) });
   } catch (e) { return er(e); }
@@ -182,7 +188,7 @@ export async function listInvoices(client: any, projectId: string): Promise<Resu
         amount: Number(r.subtotal ?? r.amount ?? 0),
         gst: Number(r.gst_rate ?? r.gst ?? 0),
         tds: Number(r.tds_rate ?? r.tds ?? 0),
-        status: mapCfInvoiceStatus(r.status),
+        status: r.overdue ? "overdue" : mapCfInvoiceStatus(r.status),
         issuedDate: r.issue_date == null ? (r.issued_date == null ? null : String(r.issued_date)) : String(r.issue_date),
         source: r.source == null ? null : asSource(r.source),
         periodFrom: r.period_from == null ? null : String(r.period_from),
@@ -194,6 +200,7 @@ export async function listInvoices(client: any, projectId: string): Promise<Resu
         lines: mapLines(r.invoice_lines ?? r.lines),
       })));
     }
+    if (!client) return ok([]);
     const { data, error } = await client.from("invoices").select("id, no, amount, gst, tds, status, issued_date, source, period_from, period_to, retainer_id, phase_id, razorpay_payment_link_id, razorpay_status, invoice_lines(id, description, qty, unit_price, amount)").eq("project_id", projectId).order("issued_date", { ascending: false });
     if (error) return dbe(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -223,6 +230,7 @@ export async function createInvoice(client: any, input: { projectId: string; no:
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create invoice" };
       return ok({ id: String(cf.data.id) });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("invoices").insert({ project_id: input.projectId, no: input.no, amount: input.amount, gst: input.gst ?? 18, tds: input.tds ?? 2, phase_id: input.phaseId ?? null, issued_date: new Date().toISOString().slice(0, 10) }).select("id").single();
     if (error) return dbe(error); return ok({ id: String(data.id) });
   } catch (e) { return er(e); }
@@ -253,6 +261,7 @@ export async function listExpenses(client: any, projectId: string): Promise<Resu
         status: asExp(r.status),
       })));
     }
+    if (!client) return ok([]);
     const { data, error } = await client.from("expenses").select("id, category, description, amount, paid_to, expense_date, status").eq("project_id", projectId).order("expense_date", { ascending: false });
     if (error) return dbe(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({ id: String(r.id), category: String(r.category ?? ""), description: String(r.description ?? ""), amount: Number(r.amount ?? 0), paidTo: r.paid_to == null ? null : String(r.paid_to), expenseDate: r.expense_date == null ? null : String(r.expense_date), status: asExp(r.status) })));
@@ -271,6 +280,7 @@ export async function createExpense(client: any, input: { projectId: string; cat
       if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create expense" };
       return ok({ id: String(cf.data.id) });
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("expenses").insert({ project_id: input.projectId, category: input.category, description: input.description, amount: input.amount, paid_to: input.paidTo || null, recorded_by: input.recordedBy }).select("id").single();
     if (error) return dbe(error); return ok({ id: String(data.id) });
   } catch (e) { return er(e); }
@@ -288,6 +298,24 @@ const asRa = oneOf<RaBillStatus>(["submitted", "approved", "paid", "rejected"], 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listRaBills(client: any, projectId: string): Promise<Result<RaBill[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.listRaBills(projectId);
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load RA bills" };
+      return ok(((cf.data.raBills ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        no: String(r.no ?? ""),
+        subcontractor: r.subcontractor == null ? null : String(r.subcontractor),
+        scope: r.scope == null ? null : String(r.scope),
+        billAmount: Number(r.bill_amount ?? 0),
+        retentionPct: Number(r.retention_pct ?? 0),
+        paidAmount: Number(r.paid_amount ?? 0),
+        status: asRa(r.status),
+        billDate: r.bill_date == null ? null : String(r.bill_date),
+        retentionReleased: Boolean(r.retention_released),
+        retentionReleasedAt: r.retention_released_at == null ? null : String(r.retention_released_at),
+      })));
+    }
+    if (!client) return ok([]);
     const { data, error } = await client.from("ra_bills").select("id, no, subcontractor, scope, bill_amount, retention_pct, paid_amount, status, bill_date, retention_released, retention_released_at").eq("project_id", projectId).order("bill_date", { ascending: false });
     if (error) return dbe(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({ id: String(r.id), no: String(r.no ?? ""), subcontractor: r.subcontractor == null ? null : String(r.subcontractor), scope: r.scope == null ? null : String(r.scope), billAmount: Number(r.bill_amount ?? 0), retentionPct: Number(r.retention_pct ?? 0), paidAmount: Number(r.paid_amount ?? 0), status: asRa(r.status), billDate: r.bill_date == null ? null : String(r.bill_date), retentionReleased: Boolean(r.retention_released), retentionReleasedAt: r.retention_released_at == null ? null : String(r.retention_released_at) })));
@@ -296,6 +324,19 @@ export async function listRaBills(client: any, projectId: string): Promise<Resul
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createRaBill(client: any, input: { projectId: string; no: string; subcontractor?: string; scope?: string; billAmount: number; retentionPct?: number; mbIds?: string[] }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.createRaBill(input.projectId, {
+        no: input.no,
+        subcontractor: input.subcontractor,
+        scope: input.scope,
+        billAmount: input.billAmount,
+        retentionPct: input.retentionPct,
+        mbIds: input.mbIds,
+      });
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create RA bill" };
+      return ok({ id: String(cf.data.id) });
+    }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("ra_bills").insert({ project_id: input.projectId, no: input.no, subcontractor: input.subcontractor || null, scope: input.scope || null, bill_amount: input.billAmount, retention_pct: input.retentionPct ?? 5 }).select("id").single();
     if (error) return dbe(error);
     const id = String(data.id);
@@ -310,7 +351,14 @@ export async function createRaBill(client: any, input: { projectId: string; no: 
 /** Net payable after retention = bill_amount * (1 - retention_pct/100). */
 export function raNetPayable(b: { billAmount: number; retentionPct: number }): number { return Math.round(b.billAmount * (1 - (b.retentionPct || 0) / 100)); }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const setRaBillStatus = (client: any, id: string, status: RaBillStatus, paidAmount?: number) => upd(client, "ra_bills", id, { status, ...(paidAmount != null ? { paid_amount: paidAmount } : {}) });
+export async function setRaBillStatus(client: any, id: string, status: RaBillStatus, paidAmount?: number, projectId?: string): Promise<Result<{ ok: true }>> {
+  try {
+    if (isCloudflareBackendEnabled()) {
+      return cloudflareApi.action<{ ok: true }>("finance", "updateRecord", { table: "ra_bills", id, status, projectId });
+    }
+    return upd(client, "ra_bills", id, { status, ...(paidAmount != null ? { paid_amount: paidAmount } : {}) });
+  } catch (e) { return er(e); }
+}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const deleteRaBill = (client: any, id: string) => del(client, "ra_bills", id);
 
@@ -323,6 +371,24 @@ const nameOf = (v: unknown): string | null => (v as { name?: unknown } | null)?.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listLedger(client: any, projectId: string): Promise<Result<LedgerTxn[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.listInventoryTransactions(projectId);
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load inventory ledger" };
+      return ok(((cf.data.transactions ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        txnDate: String(r.txn_date ?? ""),
+        material: String(r.material ?? ""),
+        unit: r.unit == null ? null : String(r.unit),
+        qty: Number(r.qty ?? 0),
+        direction: asDir(r.direction),
+        source: r.source == null ? null : String(r.source),
+        refNo: r.ref_no == null ? null : String(r.ref_no),
+        issuedTo: r.issued_to == null ? null : String(r.issued_to),
+        notes: r.notes == null ? null : String(r.notes),
+        recordedByName: r.recorded_by_name == null ? nameOf(r.recorded_by) : String(r.recorded_by_name),
+      })));
+    }
+    if (!client) return ok([]);
     const { data, error } = await client.from("inventory_transactions").select("id, txn_date, material, unit, qty, direction, source, ref_no, issued_to, notes, recorded_by:recorded_by(name)").eq("project_id", projectId).order("txn_date", { ascending: false });
     if (error) return dbe(error);
     return ok(((data ?? []) as Array<Record<string, unknown>>).map(r => ({ id: String(r.id), txnDate: String(r.txn_date ?? ""), material: String(r.material ?? ""), unit: r.unit == null ? null : String(r.unit), qty: Number(r.qty ?? 0), direction: asDir(r.direction), source: r.source == null ? null : String(r.source), refNo: r.ref_no == null ? null : String(r.ref_no), issuedTo: r.issued_to == null ? null : String(r.issued_to), notes: r.notes == null ? null : String(r.notes), recordedByName: nameOf(r.recorded_by) })));
@@ -331,6 +397,20 @@ export async function listLedger(client: any, projectId: string): Promise<Result
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createLedgerTxn(client: any, input: { projectId: string; material: string; unit?: string; qty: number; direction: LedgerDirection; source?: string; refNo?: string; issuedTo?: string | null; notes?: string | null; recordedBy: string }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.recordInventoryTransaction(input.projectId, {
+        material: input.material,
+        unit: input.unit,
+        qty: input.qty,
+        direction: input.direction,
+        source: input.source,
+        refNo: input.refNo,
+        notes: input.notes ?? undefined,
+      });
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to record inventory transaction" };
+      return ok({ id: String(cf.data.id) });
+    }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("inventory_transactions").insert({ project_id: input.projectId, material: input.material, unit: input.unit || null, qty: input.qty, direction: input.direction, source: input.source || null, ref_no: input.refNo || null, issued_to: input.issuedTo || null, notes: input.notes || null, recorded_by: input.recordedBy }).select("id").single();
     if (error) return dbe(error); return ok({ id: String(data.id) });
   } catch (e) { return er(e); }

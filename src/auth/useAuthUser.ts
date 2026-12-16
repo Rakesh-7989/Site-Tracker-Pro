@@ -20,6 +20,7 @@ import {
   isCloudflareBackendEnabled,
   toAppAuthSession,
 } from "../lib/api/cloudflareClient";
+import { getSupabaseClient } from "../lib/supabase/supabase";
 
 export type AuthStatus = "idle" | "loading" | "ready" | "signed-out" | "error";
 
@@ -117,11 +118,7 @@ export function useAuthUser(opts: UseAuthUserOptions = {}): UseAuthUserReturn {
   // module; we accept either a custom getter or the default lib export.
   const getClient = useCallback(async () => {
     if (optsRef.current.getClient) return await optsRef.current.getClient();
-    // Default import path — guarded so tests that pass getClient never
-    // touch the lib.
-    const mod = await import("../lib/supabase/supabase");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return await (mod as any).getSupabaseClient();
+    return await getSupabaseClient();
   }, []);
 
   const hydrate = useCallback(async (silent = false): Promise<AuthSession | null> => {
@@ -152,10 +149,10 @@ export function useAuthUser(opts: UseAuthUserOptions = {}): UseAuthUserReturn {
           ? resolveSubdomain(window.location.hostname)?.subdomain ?? null
           : null;
         const preferredOrgId = preferredOrgIdForHost(storedOrgId, subdomain, storageRef.current);
-        const cfSession = toAppAuthSession(me.user, me.organizations ?? [], preferredOrgId);
+        const cfSession = toAppAuthSession(me.user, me.organizations ?? [], preferredOrgId, me);
         setSession(cfSession);
         setStatus("ready");
-        if (cfSession.activeOrgId !== preferredOrgId) {
+        if (cfSession.activeOrgId !== storedOrgId) {
           writeActiveOrgId(cfSession.activeOrgId, storageRef.current);
         }
         return cfSession;

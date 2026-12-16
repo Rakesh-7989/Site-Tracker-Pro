@@ -10,6 +10,8 @@ import { listWorklogs, createWorklog, deleteWorklog, type WorkLog } from "@/app/
  
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 export function FieldOpsTab({ projectId }: { projectId: string }): JSX.Element {
   const { session } = useAuth();
@@ -22,8 +24,8 @@ export function FieldOpsTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listWorklogs(client, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listWorklogs(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
   const { busy, run } = useAction(reload, setError);

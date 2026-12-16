@@ -6,6 +6,7 @@
 
 import { workflowNextMap } from "../engines/workflowEngine";
 import { INSTALL_WORKFLOW, ROOM_FINISH_WORKFLOW } from "../engines/workflowDefinitions";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -41,6 +42,12 @@ function mapMoodBoard(r: Record<string, unknown>): MoodBoard {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listMoodBoards(client: any, projectId: string): Promise<Result<MoodBoard[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listMoodBoards(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load mood boards");
+      return ok(((res.data?.moodBoards ?? []) as Array<Record<string, unknown>>).map(mapMoodBoard));
+    }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("mood_boards")
       .select(MOOD_BOARD_SELECT)
@@ -61,6 +68,14 @@ export async function upsertMoodBoard(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.upsertMoodBoard(input.projectId, {
+        id: input.id ?? null, title: input.title, theme: input.theme ?? null, mediaUrl: input.mediaUrl ?? null, notes: input.notes ?? null,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to save mood board");
+      return ok({ id: String(res.data?.id ?? "") });
+    }
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,
       title: input.title,
@@ -82,6 +97,8 @@ export async function upsertMoodBoard(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteMoodBoard(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "deleteMoodBoard", { id });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("mood_boards").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -120,6 +137,11 @@ function mapRoom(r: Record<string, unknown>): InteriorRoom {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listInteriorRooms(client: any, projectId: string): Promise<Result<InteriorRoom[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listInteriorRooms", { projectId });
+      return res.ok ? ok(res.data.map(mapRoom)) : res;
+    }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("interior_rooms")
       .select(ROOM_SELECT)
@@ -140,6 +162,8 @@ export async function upsertRoom(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "upsertRoom", input);
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,
       name: input.name,
@@ -161,6 +185,8 @@ export async function upsertRoom(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setRoomFinishStatus(client: any, id: string, status: RoomFinishStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "setRoomFinishStatus", { id, status });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("interior_rooms").update({ finish_status: status }).eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -170,6 +196,8 @@ export async function setRoomFinishStatus(client: any, id: string, status: RoomF
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteRoom(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "deleteRoom", { id });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("interior_rooms").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -210,6 +238,11 @@ function mapInstallation(r: Record<string, unknown>): RoomInstallation {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listInstallations(client: any, roomId: string): Promise<Result<RoomInstallation[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listInstallations", { roomId });
+      return res.ok ? ok(res.data.map(mapInstallation)) : res;
+    }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("room_installations")
       .select(INSTALL_SELECT)
@@ -230,6 +263,8 @@ export async function addInstallation(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "addInstallation", input);
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client
       .from("room_installations")
       .insert({
@@ -250,6 +285,8 @@ export async function addInstallation(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setInstallStatus(client: any, id: string, status: InstallStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "setInstallStatus", { id, status });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("room_installations").update({ status }).eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -259,6 +296,8 @@ export async function setInstallStatus(client: any, id: string, status: InstallS
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteInstallation(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "deleteInstallation", { id });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("room_installations").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });

@@ -10,6 +10,8 @@ import { fmtRupees } from "@/app/queries/financeQueries";
 import { listUnmatchedReceipts, matchReceiptToInvoice, type POReceipt } from "@/app/queries/advancedProcurementQueries";
 import { listInvoices, type Invoice } from "@/app/queries/financeQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export function ThreeWayMatchingView({ projectId }: { projectId: string }): JSX.Element {
   useOrgSwitcher();
@@ -25,10 +27,11 @@ export function ThreeWayMatchingView({ projectId }: { projectId: string }): JSX.
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const typedClient = client as TypedSupabaseClient;
     const [uRes, invRes] = await Promise.all([
-      listUnmatchedReceipts(client, projectId),
-      listInvoices(client, projectId),
+      listUnmatchedReceipts(typedClient, projectId),
+      listInvoices(typedClient, projectId),
     ]);
     if (uRes.ok) setUnmatched(uRes.data); else setError(uRes.error);
     if (invRes.ok) setInvoices(invRes.data);
@@ -75,8 +78,8 @@ export function ThreeWayMatchingView({ projectId }: { projectId: string }): JSX.
   const handleMatch = async () => {
     if (!selectedReceipt || !matchInvoiceId || !matchAmount) return;
     setMatching(true);
-    const client = await getClient(); if (!client) { setMatching(false); return; }
-    const res = await matchReceiptToInvoice(client, selectedReceipt.id, matchInvoiceId, Number(matchAmount));
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setMatching(false); return; }
+    const res = await matchReceiptToInvoice(client as TypedSupabaseClient, selectedReceipt.id, matchInvoiceId, Number(matchAmount));
     if (res.ok) {
       setSelectedReceipt(null);
       setMatchInvoiceId("");

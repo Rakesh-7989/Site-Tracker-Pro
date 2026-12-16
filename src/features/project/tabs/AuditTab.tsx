@@ -16,6 +16,8 @@ import {
   type InspectionResult, type ChecklistKind,
   type ChecklistFormLabels, type ChecklistFormValues } from "@/app/queries/consultancyAuditQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 const STATUS_TONE: Record<ChecklistStatus, "neutral" | "info" | "success" | "warning" | "danger"> = {
   draft: "neutral", in_progress: "info", passed: "success", failed: "danger", cancelled: "neutral" };
@@ -34,8 +36,8 @@ function ResultsPanel({ checklistId, canManage }: { checklistId: string; canMana
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError(t("audit.backendError")); setLoading(false); return; }
-    const res = await listResults(client, checklistId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("audit.backendError")); setLoading(false); return; }
+    const res = await listResults(client as TypedSupabaseClient, checklistId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [checklistId, t]);
   useEffect(() => { void reload(); }, [reload]);
 
@@ -101,9 +103,17 @@ function ResultsPanel({ checklistId, canManage }: { checklistId: string; canMana
               {r.note && <div className="text-[11px] text-fg-tertiary truncate">{r.note}</div>}
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
-              <span className="cursor-pointer" onClick={() => canManage && void toggle(r)}>
+              {canManage ? (
+                <button
+                  type="button"
+                  className="cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--st-accent)]"
+                  onClick={() => void toggle(r)}
+                >
+                  <Badge tone={VERDICT_TONE[r.result as ResultVerdict]}>{t(`audit.verdict.${r.result}`)}</Badge>
+                </button>
+              ) : (
                 <Badge tone={VERDICT_TONE[r.result as ResultVerdict]}>{t(`audit.verdict.${r.result}`)}</Badge>
-              </span>
+              )}
               {canManage && (
                 <Button size="sm" variant="ghost" onClick={() => void remove(r.id)}>{t("audit.delete")}</Button>
               )}
@@ -127,8 +137,8 @@ export function AuditTab({ projectId }: { projectId: string }) {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError(t("audit.backendError")); setLoading(false); return; }
-    const res = await listChecklists(client, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("audit.backendError")); setLoading(false); return; }
+    const res = await listChecklists(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId, t]);
   useEffect(() => { void reload(); }, [reload]);
 

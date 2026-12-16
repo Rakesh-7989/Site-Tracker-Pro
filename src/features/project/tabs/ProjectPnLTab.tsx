@@ -9,6 +9,7 @@ import { fmtRupees } from "@/app/queries/financeQueries";
 import { getProjectPnL, recomputeProjectFinancials, computeWipAgingBuckets, listWipAging, type ProjectPnL, type WipAgingEntry, type WipAgingBuckets } from "@/app/queries/projectFinancialQueries";
 import { getClient } from "@/lib/supabase/supabase";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 
 export function ProjectPnLView({ projectId }: { projectId: string }): JSX.Element {
@@ -24,10 +25,11 @@ export function ProjectPnLView({ projectId }: { projectId: string }): JSX.Elemen
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const typedClient = client as TypedSupabaseClient;
     const [pRes, wRes] = await Promise.all([
-      getProjectPnL(client, projectId),
-      listWipAging(client, projectId),
+      getProjectPnL(typedClient, projectId),
+      listWipAging(typedClient, projectId),
     ]);
     if (pRes.ok) setPnl(pRes.data); else setError(pRes.error);
     if (wRes.ok) { setWip(wRes.data); setWipBuckets(computeWipAgingBuckets(wRes.data)); }

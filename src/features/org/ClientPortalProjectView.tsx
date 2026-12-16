@@ -10,6 +10,8 @@ import { Card, Button, Badge, Alert, Icon } from "@/components/ui/atoms";
 import { Input } from "@/components/ui/forms";
 import type { IconName } from "@/components/ui/icons";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import {
   getClientProject, listClientInvoices, listClientMilestones, listClientDrawings,
   listClientUpdates, listClientActivity, buildActivityFeed, clientPaymentRollup,
@@ -55,14 +57,15 @@ export function ClientPortalProjectView(): JSX.Element {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const c = client as TypedSupabaseClient;
     const [pRes, iRes, mRes, dRes, uRes, aRes] = await Promise.all([
-      getClientProject(client, projectId, email),
-      listClientInvoices(client, projectId),
-      listClientMilestones(client, projectId),
-      listClientDrawings(client, projectId),
-      listClientUpdates(client, projectId),
-      listClientActivity(client, projectId),
+      getClientProject(c, projectId, email),
+      listClientInvoices(c, projectId),
+      listClientMilestones(c, projectId),
+      listClientDrawings(c, projectId),
+      listClientUpdates(c, projectId),
+      listClientActivity(c, projectId),
     ]);
     if (!pRes.ok) { setError(pRes.error); setLoading(false); return; }
     setProject(pRes.data);
@@ -81,20 +84,20 @@ export function ClientPortalProjectView(): JSX.Element {
     const body = (replyBox[drawingId] ?? "").trim();
     if (!body || !session?.user.id) return;
     const client = await getClient();
-    if (!client) return;
+    if (!client && !isCloudflareBackendEnabled()) return;
     setBusy(`reply-${drawingId}`);
-    const res = await addDrawingComment(client, { drawingId, authorId: session.user.id, body });
+    const res = await addDrawingComment(client as TypedSupabaseClient, { drawingId, authorId: session.user.id, body });
     setBusy(null);
     if (!res.ok) return;
-    const cRes = await listDrawingComments(client, drawingId);
+    const cRes = await listDrawingComments(client as TypedSupabaseClient, drawingId);
     if (cRes.ok) { setComments(prev => ({ ...prev, [drawingId]: cRes.data })); setReplyBox(prev => ({ ...prev, [drawingId]: "" })); }
   };
 
 const handleRequestApproval = async (drawingId: string) => {
     const client = await getClient();
-    if (!client) return;
+    if (!client && !isCloudflareBackendEnabled()) return;
     setBusy(`request-${drawingId}`);
-    const res = await requestApproval(client, drawingId);
+    const res = await requestApproval(client as TypedSupabaseClient, drawingId);
     setBusy(null);
     if (!res.ok) return;
     void load();

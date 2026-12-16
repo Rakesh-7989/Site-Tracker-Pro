@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect, Fragment } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback, Fragment } from "react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils/cn";
 import { Skeleton } from "./Skeleton";
@@ -178,7 +178,7 @@ export function DataTable<T>({
 
   // Column resizing state
   const [colWidths, setColWidths] = useState<Record<string, number>>({});
-  const [resizingCol, setResizingCol] = useState<string | null>(null);
+  const resizingColRef = useRef<string | null>(null);
   const resizeStartX = useRef<number>(0);
   const resizeStartWidth = useRef<number>(0);
 
@@ -204,30 +204,38 @@ export function DataTable<T>({
     if (Object.keys(initial).length > 0) setColWidths(initial);
   }, [columns]);
 
+  const handleResizeMouseMove = useCallback((e: MouseEvent) => {
+    const col = resizingColRef.current;
+    if (!col) return;
+    const dx = e.clientX - resizeStartX.current;
+    const newWidth = Math.max(60, resizeStartWidth.current + dx);
+    setColWidths(prev => ({ ...prev, [col]: newWidth }));
+  }, []);
+
+  const handleResizeMouseUp = useCallback(() => {
+    resizingColRef.current = null;
+    document.removeEventListener("mousemove", handleResizeMouseMove);
+    document.removeEventListener("mouseup", handleResizeMouseUp);
+  }, [handleResizeMouseMove]);
+
+  useEffect(() => {
+    return () => {
+      document.removeEventListener("mousemove", handleResizeMouseMove);
+      document.removeEventListener("mouseup", handleResizeMouseUp);
+    };
+  }, [handleResizeMouseMove, handleResizeMouseUp]);
+
   const handleResizeMouseDown = (e: React.MouseEvent, colKey: string) => {
     if (!resizable) return;
     e.preventDefault();
     e.stopPropagation();
     const th = e.currentTarget.closest("th") as HTMLTableCellElement;
     if (!th) return;
-    setResizingCol(colKey);
+    resizingColRef.current = colKey;
     resizeStartX.current = e.clientX;
     resizeStartWidth.current = th.offsetWidth;
     document.addEventListener("mousemove", handleResizeMouseMove);
     document.addEventListener("mouseup", handleResizeMouseUp);
-  };
-
-  const handleResizeMouseMove = (e: MouseEvent) => {
-    if (!resizingCol) return;
-    const dx = e.clientX - resizeStartX.current;
-    const newWidth = Math.max(60, resizeStartWidth.current + dx);
-    setColWidths(prev => ({ ...prev, [resizingCol]: newWidth }));
-  };
-
-  const handleResizeMouseUp = () => {
-    setResizingCol(null);
-    document.removeEventListener("mousemove", handleResizeMouseMove);
-    document.removeEventListener("mouseup", handleResizeMouseUp);
   };
 
   const sortedRows = useMemo(() => {

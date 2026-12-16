@@ -1,3 +1,4 @@
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 // SiteTrack Pro — hierarchy (Block → Floor → Unit) queries for the v3 shell.
 // Patterns: explicit columns, no wildcards, discriminated {ok} result.
 
@@ -41,6 +42,8 @@ const UNIT_SELECT = "id, floor_id, unit_code, unit_type, status";
 
 export async function listBlocks(client: TypedSupabaseClient, projectId: string): Promise<QueryResult<BlockRow[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "listBlocks", { projectId });
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("blocks")
       .select(BLOCK_SELECT)
@@ -66,6 +69,8 @@ export async function listBlocks(client: TypedSupabaseClient, projectId: string)
 
 export async function listFloors(client: TypedSupabaseClient, projectId: string): Promise<QueryResult<FloorRow[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "listFloors", { projectId });
+    if (!client) return { ok: true, data: [] };
     // `floors` has no `project_id` — scope via blocks of the project.
     const { data, error } = await client
       .from("floors")
@@ -89,6 +94,8 @@ export async function listFloors(client: TypedSupabaseClient, projectId: string)
 
 export async function listUnits(client: TypedSupabaseClient, projectId: string): Promise<QueryResult<UnitRow[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "listUnits", { projectId });
+    if (!client) return { ok: true, data: [] };
     // `units` has no `project_id` — scope via the floors of the project's blocks.
     const blockIds = await blockIdsForProject(client, projectId);
     if (blockIds.length === 0) return { ok: true, data: [] };
@@ -136,6 +143,8 @@ export async function createBlock(
   input: { projectId: string; name: string; code: string },
 ): Promise<QueryResult<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "createBlock", input);
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     // Live `blocks` has no `code` column — persist name only.
     const { data, error } = await client
       .from("blocks")
@@ -155,6 +164,8 @@ export async function createFloor(
   input: { blockId: string; projectId: string; number: string },
 ): Promise<QueryResult<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "createFloor", input);
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     // Live `floors` stores the floor number as `level int` — no project_id column.
     const level = Math.max(0, Number.parseInt(input.number, 10) || 0);
     const { data, error } = await client
@@ -175,6 +186,8 @@ export async function createUnit(
   input: { floorId: string; blockId: string; projectId: string; name: string; type: string },
 ): Promise<QueryResult<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "createUnit", input);
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     // Live `units` stores unit code/type — no block_id/project_id/name/type/progress columns.
     const { data, error } = await client
       .from("units")
@@ -195,6 +208,8 @@ export async function createUnit(
 
 export async function deleteBlock(client: TypedSupabaseClient, blockId: string): Promise<QueryResult<null>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "deleteBlock", { blockId });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("blocks").delete().eq("id", blockId);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: null };
@@ -205,6 +220,8 @@ export async function deleteBlock(client: TypedSupabaseClient, blockId: string):
 
 export async function deleteFloor(client: TypedSupabaseClient, floorId: string): Promise<QueryResult<null>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "deleteFloor", { floorId });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("floors").delete().eq("id", floorId);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: null };
@@ -215,6 +232,8 @@ export async function deleteFloor(client: TypedSupabaseClient, floorId: string):
 
 export async function deleteUnit(client: TypedSupabaseClient, unitId: string): Promise<QueryResult<null>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "deleteUnit", { unitId });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("units").delete().eq("id", unitId);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: null };

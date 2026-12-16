@@ -12,6 +12,8 @@ import { LineChart, type ChartDatum } from "@/components/ui/Charts";
 import { fmtRupees } from "@/app/queries/financeQueries";
 import { getOrgProjectKPIs, orgKPIRollup, getOrgCashFlowForecast, type ProjectKPIs, type CashFlowForecastRow } from "@/app/queries/crossAnalyticsQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { useAction } from "@/hooks/useAction";
 
 const HEALTH_TONE: Record<"green" | "amber" | "red", "success" | "warning" | "neutral"> = {
@@ -34,10 +36,10 @@ export function OrgFinancialView(): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     const [pRes, cRes] = await Promise.all([
-      getOrgProjectKPIs(client, ctx.orgId ?? "", memberProjectScope(session)),
-      getOrgCashFlowForecast(client, ctx.orgId ?? "", 6, memberProjectScope(session)),
+      getOrgProjectKPIs(client as unknown as TypedSupabaseClient, ctx.orgId ?? "", memberProjectScope(session)),
+      getOrgCashFlowForecast(client as unknown as TypedSupabaseClient, ctx.orgId ?? "", 6, memberProjectScope(session)),
     ]);
     if (pRes.ok) setProjects(pRes.data); else setError(pRes.error);
     if (cRes.ok) setCashFlow(cRes.data);

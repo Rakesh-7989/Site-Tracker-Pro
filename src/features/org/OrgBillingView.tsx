@@ -18,6 +18,8 @@ import { PLAN_TIERS, formatINR, gstInclusive, type BillingPeriod } from "@/featu
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 const fmtDate = (iso: string | null): string => { if (!iso) return "—"; const d = new Date(iso); return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
 const fmtMoney = (n: number, cur: string): string => `${cur === "INR" ? "₹" : ""}${(n / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const subTone = (s: string): "neutral" | "success" | "warning" | "danger" | "info" => (
@@ -49,11 +51,88 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError(t("billing.backendError")); setLoading(false); return; }
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.getOrgBilling(orgId);
+      if (!cf.ok || !cf.data) {
+        setError(cf.error || t("billing.backendError"));
+        setLoading(false);
+        return;
+      }
+      const org = cf.data.organization;
+      const rawSub = cf.data.subscription;
+      const sub: BillingFull["subscription"] = rawSub
+        ? {
+            provider: String(rawSub.provider ?? "razorpay"),
+            status: String(rawSub.status ?? "active"),
+            plan: String(rawSub.plan ?? org?.plan ?? "basic"),
+            currentPeriodEnd:
+              rawSub.current_period_end != null
+                ? String(rawSub.current_period_end)
+                : rawSub.currentPeriodEnd != null
+                  ? String(rawSub.currentPeriodEnd)
+                  : null,
+            trialEndsAt:
+              rawSub.trial_ends_at != null
+                ? String(rawSub.trial_ends_at)
+                : rawSub.trialEndsAt != null
+                  ? String(rawSub.trialEndsAt)
+                  : org?.trial_ends_at ?? null,
+            cancelledAt:
+              rawSub.cancelled_at != null
+                ? String(rawSub.cancelled_at)
+                : rawSub.cancelledAt != null
+                  ? String(rawSub.cancelledAt)
+                  : null,
+            gracePeriodEndsAt:
+              rawSub.grace_period_ends_at != null
+                ? String(rawSub.grace_period_ends_at)
+                : rawSub.gracePeriodEndsAt != null
+                  ? String(rawSub.gracePeriodEndsAt)
+                  : null,
+          }
+        : null;
+      if (org) {
+        setOverview({
+          name: org.name,
+          slug: org.id,
+          plan: org.plan || "basic",
+          projectCount: Number(cf.data.counts?.projects ?? 0),
+          memberCount: Number(cf.data.counts?.members ?? 0),
+          createdAt: null,
+          sub,
+        });
+        setBilling({
+          org: {
+            name: org.name,
+            slug: org.id,
+            plan: org.plan || "basic",
+            createdAt: null,
+          },
+          subscription: sub,
+          billingHistory: ((cf.data.planPayments ?? []) as Array<Record<string, unknown>>).map((p) => ({
+            id: String(p.id ?? ""),
+            amount: Number(p.amount_paise ?? p.amount ?? 0),
+            currency: String(p.currency ?? "INR"),
+            gst: p.gst == null ? null : Number(p.gst),
+            status: String(p.status ?? ""),
+            paidAt: p.paid_at != null ? String(p.paid_at) : p.created_at != null ? String(p.created_at) : null,
+            externalId: p.razorpay_payment_id != null ? String(p.razorpay_payment_id) : p.external_id != null ? String(p.external_id) : null,
+            invoiceUrl: p.invoice_url != null ? String(p.invoice_url) : null,
+          })),
+          alerts: [],
+        });
+      } else {
+        setOverview(null);
+        setBilling(null);
+      }
+      setLoading(false);
+      return;
+    }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("billing.backendError")); setLoading(false); return; }
     const [o, b, q] = await Promise.all([
-      getOrgOverview(client, orgId),
-      getOrgBillingFull(client, orgId),
-      fetchOrgQuota(client, orgId),
+      getOrgOverview(client as TypedSupabaseClient, orgId),
+      getOrgBillingFull(client as TypedSupabaseClient, orgId),
+      fetchOrgQuota(client as TypedSupabaseClient, orgId),
     ]);
     if (o.ok) setOverview(o.data); else setError(o.error);
     if (b.ok) setBilling(b.data); else if (!o.ok) setError(b.error);
@@ -79,8 +158,8 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
   const performAction = async (kind: string) => {
     setActionResult(null); setActionBusy(true);
     const client = await getClient();
+    if (!client && !isCloudflareBackendEnabled()) { setActionBusy(false); return setActionResult({ ok: false, message: t("billing.backendError") }); }
     if (!client) { setActionBusy(false); return setActionResult({ ok: false, message: t("billing.backendError") }); }
-     
     const reason = kind === "cancel" ? "Cancelled by org admin" : "Reactivated by org admin";
     const res = await client.rpc("admin_set_subscription_status", { p_org: orgId, p_status: kind, p_reason: reason });
     const ok = !res.error;
@@ -113,7 +192,7 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
           ))}
         </div> : !overview ? <div className="text-sm text-fg-secondary">{t("billing.noData")}</div> : (
         <>
-          {/* â”€â”€ Plan card â”€â”€ */}
+          {/* ── Plan card ── */}
           <Card padding="lg" title={<div>
             <div className="text-xs text-fg-tertiary uppercase tracking-wider">{t("billing.currentPlan")}</div>
             <div className="text-xl font-display font-bold text-fg-primary">{PLAN_LABEL[overview.plan] ?? overview.plan}</div>
@@ -134,7 +213,7 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
             )}
           </Card>
 
-          {/* â”€â”€ Usage meters (users + projects) â”€â”€ */}
+          {/* ── Usage meters (users + projects) ── */}
           {quota && (
             <div className="grid gap-4 md:grid-cols-2">
               <QuotaMeter resource="users" rollup={quota} />
@@ -142,7 +221,7 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
             </div>
           )}
 
-          {/* â”€â”€ Subscription details â”€â”€ */}
+          {/* ── Subscription details ── */}
           <Card padding="lg" title={<div className="text-xs text-fg-tertiary uppercase tracking-wider">{t("billing.subscription")}</div>} action={<div className="flex items-center gap-2">
             {sub && ["active", "trial"].includes(sub.status) && (
               <Button size="sm" variant="ghost" onClick={() => { setAction({ kind: "cancel" }); setActionResult(null); }}>
@@ -175,7 +254,7 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
             ) : <div className="text-sm text-fg-secondary">{t("billing.noSub", { plan: PLAN_LABEL[overview.plan] ?? overview.plan })}</div>}
           </Card>
 
-          {/* â”€â”€ Cancel confirmation modal â”€â”€ */}
+          {/* ── Cancel confirmation modal ── */}
           <Modal open={!!action} onClose={() => { setAction(null); setActionResult(null); }} size="sm" title="Cancel subscription" footer={
             <div className="flex gap-2 flex-wrap">
               {actionResult?.ok ? (
@@ -197,12 +276,12 @@ function OrgBillingInner({ orgId }: { orgId: string }): JSX.Element {
             </div>
           </Modal>
 
-          {/* â”€â”€ Billing history â”€â”€ */}
+          {/* ── Billing history ── */}
           <Card padding="lg" title={<div className="text-xs text-fg-tertiary uppercase tracking-wider">{t("billing.billingHistory")}</div>}>
           <DataTable dense columns={BILLING_COLUMNS} rows={billing?.billingHistory ?? []} rowKey={r => r.id} emptyMessage={t("billing.noHistory")} />
           </Card>
 
-          {/* â”€â”€ Request upgrade card â”€â”€ */}
+          {/* ── Request upgrade card ── */}
           <PayUpgradeCard orgId={orgId} currentPlan={overview.plan} />
           <RequestUpgradeCard orgId={orgId} currentPlan={overview.plan} />
         </>
@@ -237,8 +316,8 @@ function RequestUpgradeCard({ orgId, currentPlan }: { orgId: string; currentPlan
     if (!desired) return setErr(t("billing.errPickPlan"));
     setBusy(true);
     const client = await getClient();
-    if (!client) { setBusy(false); return setErr(t("billing.backendError")); }
-    const res = await requestPlanUpgrade(client, orgId, desired, note);
+    if (!client && !isCloudflareBackendEnabled()) { setBusy(false); return setErr(t("billing.backendError")); }
+    const res = await requestPlanUpgrade(client as TypedSupabaseClient, orgId, desired, note);
     setBusy(false);
     if (res.ok) { setDone(true); setOpen(false); } else setErr(res.error);
   };
@@ -295,8 +374,8 @@ function PayUpgradeCard({ orgId, currentPlan }: { orgId: string; currentPlan: st
     if (!desired || !tier) return setErr(t("billing.errPickPlan"));
     setBusy(true);
     const client = await getClient();
-    if (!client) { setBusy(false); return setErr(t("billing.backendError")); }
-    const res = await mintPlanPaymentLink(client, { orgId, plan: desired, period });
+    if (!client && !isCloudflareBackendEnabled()) { setBusy(false); return setErr(t("billing.backendError")); }
+    const res = await mintPlanPaymentLink(client as TypedSupabaseClient, { orgId, plan: desired, period });
     setBusy(false);
     if (!res.ok) return setErr(res.error);
     window.open(res.data.linkUrl, "_blank", "noopener,noreferrer");

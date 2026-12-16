@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useCan, useOrgSwitcher } from "@/auth";
 import { PlanGate } from "@/auth/PlanGate";
 import { useAction } from "@/hooks/useAction";
@@ -75,13 +76,13 @@ export function BillingTab({ projectId }: { projectId: string }): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null); setSuccess(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     const [membersRes, cardsRes, retainersRes, invoicesRes, entriesRes] = await Promise.all([
-      listProjectMembers(client, projectId),
-      listRateCards(client, projectId),
-      listRetainers(client, projectId),
-      listInvoices(client, projectId),
-      listTimeEntries(client, projectId),
+      listProjectMembers(client as TypedSupabaseClient, projectId),
+      listRateCards(client as TypedSupabaseClient, projectId),
+      listRetainers(client as TypedSupabaseClient, projectId),
+      listInvoices(client as TypedSupabaseClient, projectId),
+      listTimeEntries(client as TypedSupabaseClient, projectId),
     ]);
     if (membersRes.ok) setMembers(membersRes.data); else setError(membersRes.error);
     if (cardsRes.ok) setRateCards(cardsRes.data);
@@ -115,7 +116,7 @@ export function BillingTab({ projectId }: { projectId: string }): JSX.Element {
   const runGen = async (key: string, fn: GenFn, msg: string) => {
     setGenBusy(key); setError(null); setSuccess(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setGenBusy(null); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setGenBusy(null); return; }
     const res = await fn(client as unknown as TypedSupabaseClient);
     if (!res.ok) { setError(res.error ?? "Generation failed."); setGenBusy(null); return; }
     await reload();

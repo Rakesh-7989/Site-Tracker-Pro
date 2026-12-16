@@ -10,6 +10,8 @@ import { publishCorrectiveActionOpened } from "@/app/queries/outboxQueries";
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 const RES = [{ value: "pending", label: "Pending" }, { value: "pass", label: "Pass" }, { value: "fail", label: "Fail" }, { value: "conditional", label: "Conditional" }];
 const resTone = (r: InspectionResult): "neutral" | "success" | "danger" | "warning" => (r === "pass" ? "success" : r === "fail" ? "danger" : r === "conditional" ? "warning" : "neutral");
@@ -30,9 +32,9 @@ export function InspectionsTab({ projectId }: { projectId: string }): JSX.Elemen
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listInspections(client, projectId); if (res.ok) setRows(res.data); else setError(res.error);
-    const ca = await listCorrectiveActions(client, projectId); if (ca.ok) setActions(ca.data); else setError(ca.error);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listInspections(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error);
+    const ca = await listCorrectiveActions(client as TypedSupabaseClient, projectId); if (ca.ok) setActions(ca.data); else setError(ca.error);
     setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);

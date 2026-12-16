@@ -4,7 +4,7 @@
  * Covers Wave 3 domain modules on D1 with strict tenant and partner isolation.
  */
 
-import type { SecurityContext } from "../middleware/tenant";
+import { TenantSecurityError, type SecurityContext } from "../middleware/tenant";
 import { assertProjectOwnerOrg, assertProjectReadable } from "./projectAccess";
 
 export class ProcurementAndDesignRepository {
@@ -92,6 +92,13 @@ export class ProcurementAndDesignRepository {
     input: { id: string; vendorId: string; poNumber: string; totalAmount: number; taxAmount?: number }
   ) {
     await assertProjectOwnerOrg(this.db, ctx, projectId, "Forbidden: Purchase orders are restricted to the owner organization.");
+    const vendor = await this.db
+      .prepare(`SELECT id FROM vendors WHERE id = ? AND org_id = ?`)
+      .bind(input.vendorId, ctx.orgId)
+      .first<{ id: string }>();
+    if (!vendor) {
+      throw new TenantSecurityError("Vendor does not belong to this organization.");
+    }
     await this.db
       .prepare(
         `INSERT INTO purchase_orders (id, project_id, vendor_id, po_number, total_amount, tax_amount, created_by)

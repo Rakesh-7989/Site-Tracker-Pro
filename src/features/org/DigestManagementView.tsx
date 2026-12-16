@@ -6,6 +6,8 @@ import { useCan, useOrgSwitcher } from "@/auth";
 import { Card, Button, Badge, Spinner, Alert } from "@/components/ui/atoms";
 import { Input, Select } from "@/components/ui/forms";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { useAction } from "@/hooks/useAction";
 import { listDigestSubscriptions, createDigestSubscription, updateDigestSubscription, listDigestDispatches, type DigestSubscription, type DigestLang, type DigestStatus, type DigestDispatch } from "@/app/queries/digestQueries";
 
@@ -28,8 +30,8 @@ export function DigestManagementView(): JSX.Element {
     if (!activeOrg?.orgId) { setSubs([]); setLoading(false); return; }
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listDigestSubscriptions(client, activeOrg.orgId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listDigestSubscriptions(client as TypedSupabaseClient, activeOrg.orgId);
     if (res.ok) setSubs(res.data); else setError(res.error);
     setLoading(false);
   }, [activeOrg?.orgId]);
@@ -53,8 +55,8 @@ export function DigestManagementView(): JSX.Element {
     if (expandedId === id) { setExpandedId(null); return; }
     setExpandedId(id); setDispLoading(true);
     const client = await getClient();
-    if (client) {
-      const res = await listDigestDispatches(client, id);
+    if (client || isCloudflareBackendEnabled()) {
+      const res = await listDigestDispatches(client as TypedSupabaseClient, id);
       if (res.ok) setDispatches(res.data); else setDispatches([]);
     }
     setDispLoading(false);
@@ -90,13 +92,25 @@ export function DigestManagementView(): JSX.Element {
             : subs.length === 0 ? <div className="text-sm text-fg-secondary">No digest subscriptions.</div>
             : <div className="space-y-2">{subs.map(s => (
                 <div key={s.id}>
-                  <Card className="p-3"><div className="flex items-center justify-between gap-3 cursor-pointer" onClick={() => void toggleExpanded(s.id)}>
+                  <Card className="p-3"><div
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={expandedId === s.id}
+                    className="flex items-center justify-between gap-3 cursor-pointer rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--st-accent)]"
+                    onClick={() => void toggleExpanded(s.id)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        void toggleExpanded(s.id);
+                      }
+                    }}
+                  >
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-fg-primary truncate flex items-center gap-2"><Badge tone={statusTone(s.status)}>{s.status}</Badge>{s.promoterName ?? s.promoterPhoneE164}</div>
                       <div className="text-[11px] text-fg-tertiary">{s.promoterPhoneE164} &middot; {s.language === "te" ? "తెలుగు" : s.language === "hi" ? "हिन्दी" : "English"} &middot; {s.hourLocal}:00 {s.timezone}</div>
                     </div>
                     {canEdit && (
-                      <div className="flex gap-1" onClick={e => e.stopPropagation()}>
+                      <div className="flex gap-1" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
                         {s.status === "active" && <Button size="sm" variant="ghost" onClick={() => void run(`pause-${s.id}`, c => updateDigestSubscription(c, s.id, { status: "paused" }), { apply: () => setSubs(prev => prev.map(x => x.id === s.id ? { ...x, status: "paused" as DigestStatus } : x)), rollback: () => setSubs(prev => prev.map(x => x.id === s.id ? { ...x, status: s.status } : x)) })}>Pause</Button>}
                         {s.status === "paused" && <Button size="sm" variant="ghost" onClick={() => void run(`resume-${s.id}`, c => updateDigestSubscription(c, s.id, { status: "active" }), { apply: () => setSubs(prev => prev.map(x => x.id === s.id ? { ...x, status: "active" as DigestStatus } : x)), rollback: () => setSubs(prev => prev.map(x => x.id === s.id ? { ...x, status: s.status } : x)) })}>Resume</Button>}
                         <Button size="sm" variant="ghost" onClick={() => void run(`cancel-${s.id}`, c => updateDigestSubscription(c, s.id, { status: "cancelled" }), { apply: () => setSubs(prev => prev.map(x => x.id === s.id ? { ...x, status: "cancelled" as DigestStatus } : x)), rollback: () => setSubs(prev => prev.map(x => x.id === s.id ? { ...x, status: s.status } : x)) })}><span className="text-error">Cancel</span></Button>

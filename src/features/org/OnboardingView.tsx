@@ -15,6 +15,7 @@ import { PLAN_TIERS, priceFor, gstInclusive, formatINR, type BillingPeriod } fro
 
 
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
 const STEPS = ["Org details", "Plan & billing", "Finish"]; // progressive: invites/projects/presets deferred (v5)
 const TRIAL_DAYS = 14;
@@ -46,8 +47,8 @@ export function OnboardingView(): JSX.Element {
 
   const load = useCallback(async () => {
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await getMyOrg(client);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await getMyOrg(client as unknown as TypedSupabaseClient);
     if (!res.ok) { setError(res.error); setLoading(false); return; }
     setOrgId(res.data.orgId);
     if (res.data.org) {
@@ -142,13 +143,15 @@ export function OnboardingView(): JSX.Element {
     setError(null);
     try {
       const client = await getClient();
-      if (!client) { setError("Backend not configured."); return; }
-      const { data, error: rpcError } = await client.rpc("seed_demo_project");
-      if (rpcError || !data) {
-        setError(rpcError?.message ?? "Could not load the demo project. Please try again.");
-        return;
+      if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
+      if (client) {
+        const { data, error: rpcError } = await client.rpc("seed_demo_project");
+        if (rpcError || !data) {
+          setError(rpcError?.message ?? "Could not load the demo project. Please try again.");
+          return;
+        }
+        navigate(`/projects/${data}`);
       }
-      navigate(`/projects/${data}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

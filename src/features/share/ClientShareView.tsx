@@ -5,6 +5,9 @@ import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { Icon, Spinner, StatusBadge, ProgressBar } from "@/components/ui/atoms";
 import type { ShareProjectData, ShareMilestone, ShareUpdate, ShareDrawing } from "@/app/queries/shareQueries";
+import { getSupabaseClient } from "../../lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 function fmtDate(d: string | null | undefined): string {
   if (!d) return "—";
@@ -30,11 +33,10 @@ export function ClientShareView(): JSX.Element {
       if (!id) { setState({ kind: "error", message: "No project specified." }); return; }
       setState({ kind: "loading" });
       try {
-        const mod = await import("../../lib/supabase/supabase");
-        const client = await mod.getSupabaseClient();
-        if (!client) { setState({ kind: "error", message: "Backend not configured." }); return; }
+        const client = await getSupabaseClient();
+        if (!client && !isCloudflareBackendEnabled()) { setState({ kind: "error", message: "Backend not configured." }); return; }
         const { getShareData } = await import("@/app/queries/shareQueries");
-        const res = await getShareData(client, id);
+        const res = await getShareData(client as TypedSupabaseClient, id);
         if (cancelled) return;
         if (!res.ok) { setState({ kind: "error", message: res.error }); return; }
         setState({ kind: "ready", ...res });

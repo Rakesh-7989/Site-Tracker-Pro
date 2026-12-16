@@ -11,6 +11,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { PlanGate, useOrgSwitcher, useCan } from "@/auth";
 import { useAction } from "@/hooks/useAction";
 import { Card, Button, Alert, AccessDenied, Badge } from "@/components/ui/atoms";
@@ -79,14 +81,15 @@ function Library({ orgId }: { orgId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError(t("research.backendError")); setLoading(false); return; }
-    const [d, c] = await Promise.all([listDocuments(client, orgId), listCollections(client, orgId)]);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("research.backendError")); setLoading(false); return; }
+    const typedClient = client as unknown as TypedSupabaseClient;
+    const [d, c] = await Promise.all([listDocuments(typedClient, orgId), listCollections(typedClient, orgId)]);
     if (!d.ok) { setError(d.error); setLoading(false); return; }
     if (!c.ok) { setError(c.error); setLoading(false); return; }
     setDocs(d.data); setCollections(c.data);
     const map: Record<string, CollectionDocument[]> = {};
     for (const col of c.data) {
-      const r = await listCollectionDocuments(client, col.id);
+      const r = await listCollectionDocuments(typedClient, col.id);
       if (r.ok) map[col.id] = r.data;
     }
     setCollectionDocs(map);
@@ -120,43 +123,43 @@ function Library({ orgId }: { orgId: string }): JSX.Element {
   }, [docs, collections]);
 
   const handleCreate = async (input: DocInput) => {
-    const client = await getClient(); if (!client) return;
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     let done = false;
     await run("create", async c => { const r = await createDocument(c, { orgId, ...input }); done = r.ok; return r; });
     if (done) setCreating(false);
   };
 
   const handleUpdate = async (doc: ResearchDocument, input: DocInput) => {
-    const client = await getClient(); if (!client) return;
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     await run("update", c => updateDocument(c, orgId, doc.id, input));
     setEditing(null);
   };
 
   const handleDelete = async (doc: ResearchDocument) => {
-    const client = await getClient(); if (!client) return;
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     await run("delete", c => deleteDocument(c, orgId, doc.id));
   };
 
   const handleSetStatus = async (doc: ResearchDocument, status: DocumentStatus) => {
-    const client = await getClient(); if (!client) return;
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     await run("status", c => updateDocument(c, orgId, doc.id, { status }));
   };
 
   const handleCreateColl = async () => {
     if (!collName.trim()) return;
-    const client = await getClient(); if (!client) return;
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     await run("coll-create", c => createCollection(c, { orgId, name: collName.trim(), description: collDesc.trim() || null }));
     setCollName(""); setCollDesc(""); setCreatingColl(false);
   };
 
   const handleDeleteColl = async (col: ResearchCollection) => {
-    const client = await getClient(); if (!client) return;
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     await run("coll-delete", c => deleteCollection(c, orgId, col.id));
     if (activeColl === col.id) setActiveColl(null);
   };
 
   const toggleDocInCollection = async (colId: string, doc: ResearchDocument, present: boolean) => {
-    const client = await getClient(); if (!client) return;
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     if (present) await run("coll-remove", c => removeDocumentFromCollection(c, colId, doc.id));
     else await run("coll-add", c => addDocumentToCollection(c, colId, doc.id));
   };

@@ -3,6 +3,8 @@ import { useAuth, useCan } from "@/auth";
 import { Card, Spinner, Alert, AccessDenied } from "@/components/ui/atoms";
 import { Switch } from "@/components/ui/Switch";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { FEATURE_CATALOG, FEATURE_GROUPS } from "@/lib/integrations/orgFeatureFlags";
 import { listPlatformFlags, upsertPlatformFlag, type PlatformFlagRow } from "@/app/queries/platformFlagQueries";
 
@@ -49,8 +51,8 @@ function FeatureFlagsInner({ userId }: { userId: string }): JSX.Element {
   const load = useCallback(async () => {
     setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listPlatformFlags(client);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listPlatformFlags(client as TypedSupabaseClient);
     if (res.ok) {
       const m = new Map<string, PlatformFlagRow>();
       res.data.forEach(r => m.set(r.key, r));
@@ -72,8 +74,8 @@ function FeatureFlagsInner({ userId }: { userId: string }): JSX.Element {
     setSaving(key);
     setError(null);
     const client = await getClient();
-    if (!client) { setSaving(null); return; }
-    const res = await upsertPlatformFlag(client, key, enabled, userId, rollout, note);
+    if (!client && !isCloudflareBackendEnabled()) { setSaving(null); return; }
+    const res = await upsertPlatformFlag(client as TypedSupabaseClient, key, enabled, userId, rollout, note);
     if (!res.ok) setError(res.error);
     setSaving(null);
   };

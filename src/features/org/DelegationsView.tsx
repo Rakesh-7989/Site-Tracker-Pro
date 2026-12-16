@@ -4,6 +4,8 @@ import { Alert, Icon, AccessDenied, Button } from "@/components/ui/atoms";
 import { Select } from "@/components/ui/forms";
 import { delegationStatus } from "@/lib/delegations";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import {
   listDelegations, listOrgMembers,
   createDelegation, revokeDelegation as revokeDelegationQuery,
@@ -29,10 +31,10 @@ function Inner({ user, orgId }: { user: { id: string }; orgId: string }): JSX.El
 
   const fetchData = useCallback(async () => {
     const client = await getClient();
-    if (!client) return;
+    if (!client && !isCloudflareBackendEnabled()) return;
     const [dRes, mRes] = await Promise.all([
-      listDelegations(client, user.id),
-      listOrgMembers(client, orgId),
+      listDelegations(client as TypedSupabaseClient, user.id),
+      listOrgMembers(client as TypedSupabaseClient, orgId),
     ]);
     if (dRes.ok) setDelegations(dRes.data);
     if (mRes.ok) setMembers(mRes.data);
@@ -50,8 +52,8 @@ function Inner({ user, orgId }: { user: { id: string }; orgId: string }): JSX.El
     const target = otherUsers.find(u => u.id === nd.to_user_id);
     if (!target) { alert("Delegate not found."); return; }
     const client = await getClient();
-    if (!client) return;
-    const res = await createDelegation(client, {
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await createDelegation(client as TypedSupabaseClient, {
       orgId,
       fromUserId: user.id,
       toUserId: target.id,
@@ -72,8 +74,8 @@ function Inner({ user, orgId }: { user: { id: string }; orgId: string }): JSX.El
   const revoke = async (id: string) => {
     if (!window.confirm("Revoke this delegation? Audit trail is preserved.")) return;
     const client = await getClient();
-    if (!client) return;
-    const res = await revokeDelegationQuery(client, id, user.id);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await revokeDelegationQuery(client as TypedSupabaseClient, id, user.id);
     if (res.ok) await fetchData();
     else alert(res.error);
   };

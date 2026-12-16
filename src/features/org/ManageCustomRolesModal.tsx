@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import {
   IDENTITY_ROLES, ROLE_LABEL,
   baseCapabilitiesFor, capabilityGroups, capabilityLabel,
@@ -55,8 +57,8 @@ export function ManageCustomRolesModal({
 
   const refreshRoles = useCallback(async () => {
     const client = await getClient();
-    if (!client) return;
-    const res = await listOrgRoles(client, orgId);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await listOrgRoles(client as TypedSupabaseClient, orgId);
     if (res.ok) setAllRoles(res.data);
   }, [orgId]);
 
@@ -66,11 +68,12 @@ export function ManageCustomRolesModal({
     setError(null);
     setBusyToggle(role.id);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setBusyToggle(null); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusyToggle(null); return; }
+    const c = client as TypedSupabaseClient;
     const isAssigned = assigned.has(role.label);
     const res = isAssigned
-      ? await unassignCustomRole(client, { orgId, profileId, orgRoleId: role.id })
-      : await assignCustomRole(client, { orgId, profileId, orgRoleId: role.id, assignedBy: createdBy });
+      ? await unassignCustomRole(c, { orgId, profileId, orgRoleId: role.id })
+      : await assignCustomRole(c, { orgId, profileId, orgRoleId: role.id, assignedBy: createdBy });
     if (!res.ok) setError(res.error);
     setBusyToggle(null);
     onReload();
@@ -101,8 +104,8 @@ export function ManageCustomRolesModal({
     setSavingCreate(true);
     setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setSavingCreate(false); return; }
-    const res = await createOrgRole(client, {
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setSavingCreate(false); return; }
+    const res = await createOrgRole(client as TypedSupabaseClient, {
       orgId,
       key: slugifyRoleKey(draft.label),
       label: draft.label.trim(),

@@ -11,6 +11,8 @@ import { listNotifications, markRead, markAllRead, type Notification } from "@/a
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { loadNotificationPrefs, saveNotificationPrefs, getEnabledNotificationTypes, DEFAULT_NOTIF_PREFS } from "@/lib/integrations/notificationPrefs";
 
 const fmtTs = (iso: string): string => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
@@ -39,8 +41,8 @@ export function NotificationsView(): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listNotifications(client); if (res.ok) { setRows(res.data.filter(n => enabledTypes.includes(n.kind))); }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listNotifications(client as TypedSupabaseClient); if (res.ok) { setRows(res.data.filter(n => enabledTypes.includes(n.kind))); }
     else { setError(res.error); }
   }, [enabledTypes]);
 

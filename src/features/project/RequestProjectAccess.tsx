@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Card, Button, Spinner, Alert } from "@/components/ui/atoms";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { requestProjectAccess } from "@/app/queries/projectMemberQueries";
 
 export interface RequestProjectAccessProps {
@@ -17,8 +19,8 @@ export function RequestProjectAccess({ projectId, projectName }: RequestProjectA
     setBusy(true);
     setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setBusy(false); return; }
-    const res = await requestProjectAccess(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(false); return; }
+    const res = await requestProjectAccess(client as TypedSupabaseClient, projectId);
     setBusy(false);
     if (!res.ok) { setError(res.error); return; }
     setDone(true);

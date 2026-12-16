@@ -9,6 +9,8 @@ import { Select } from "@/components/ui/forms";
 import { NOTIFICATION_TITLES, type NotificationType } from "@/app/queries/notificationTemplates";
 import { sendOrgNotification } from "@/app/queries/orgBroadcastQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 
 const TYPE_OPTS = (Object.keys(NOTIFICATION_TITLES) as NotificationType[]).map(t => ({ value: t, label: NOTIFICATION_TITLES[t] }));
 
@@ -31,8 +33,8 @@ function Inner({ orgId }: { orgId: string }): JSX.Element {
   const send = async () => {
     setSending(true); setError(null); setResult(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setSending(false); return; }
-    const res = await sendOrgNotification(client, orgId, type, {});
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setSending(false); return; }
+    const res = await sendOrgNotification(client as unknown as TypedSupabaseClient, orgId, type, {});
     if (!res.success) setError(res.error || "Failed to queue broadcast");
     else setResult({ eventId: res.eventId });
     setSending(false);

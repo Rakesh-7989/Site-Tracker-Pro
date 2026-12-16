@@ -22,6 +22,8 @@ import {
 import { listOrgBillingRows, type OrgBillingRow } from "@/app/queries/platformBillingQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 const PLAN_OPTIONS = ASSIGNABLE_PLANS.map(p => ({ value: p, label: PLAN_LABEL[p] ?? p }));
 
@@ -168,10 +170,10 @@ function Inner(): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     const [or, br] = await Promise.all([
       settle(listPlatformOrgs(client, { limit: ADMIN_PAGE_SIZE, offset: page * ADMIN_PAGE_SIZE, search })),
-      settle(listOrgBillingRows(client)),
+      settle(listOrgBillingRows(client as TypedSupabaseClient)),
     ]);
     if (or.ok && or.data) setRows(enrichOrgs(or.data, br.ok ? br.data ?? [] : []));
     else setError(or.error ?? "Failed to load organizations.");
@@ -200,7 +202,7 @@ function Inner(): JSX.Element {
     const reason = manageReason.trim() || "no reason given";
     setManageBusy(true); setManageResult(null);
     const client = await getClient();
-    if (!client) { setManageResult({ ok: false, message: "Backend not configured." }); setManageBusy(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setManageResult({ ok: false, message: "Backend not configured." }); setManageBusy(false); return; }
 
     if (manageAction === "delete") {
       const res = await adminDeleteOrg(client, manageOrg.id, reason);
@@ -233,7 +235,7 @@ function Inner(): JSX.Element {
     const note = unlocksCustomRoles ? "\n\nThis plan UNLOCKS per-org role + feature customization (custom roles)." : "";
     if (!window.confirm(`Change "${o.name}" plan from ${PLAN_LABEL[o.plan] ?? o.plan} \u2192 ${PLAN_LABEL[plan] ?? plan}?${note}`)) return;
     setPlanBusyId(o.id); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setPlanBusyId(null); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setPlanBusyId(null); return; }
     const res = await setOrgPlan(client, o.id, plan);
     setPlanBusyId(null);
     if (res.ok) setRows(prev => prev.map(r => r.id === o.id ? { ...r, plan } : r));
@@ -248,7 +250,7 @@ function Inner(): JSX.Element {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError("Valid admin email is required."); return; }
     if (!phone || !/^[\d\s+\-()]{7,20}$/.test(phone)) { setError("Valid admin phone number is required."); return; }
     setCreating(true); setError(null); setNotice(null); setCreateResult(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setCreating(false); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setCreating(false); return; }
     const res = await createOrgWithAdmin(client, {
       orgName: name,
       adminEmail: email,

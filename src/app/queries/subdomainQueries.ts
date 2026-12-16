@@ -1,3 +1,4 @@
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 // SiteTrack Pro — B6 white-label subdomains (P-G3).
 // Query layer for resolving a white-label subdomain → org + public branding.
 // Backed by the SECURITY DEFINER RPC `resolve_org_by_subdomain` (migration 199),
@@ -30,6 +31,8 @@ export function mapSubdomainOrg(r: Record<string, unknown>): SubdomainOrg {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function resolveOrgBySubdomain(client: any, subdomain: string): Promise<QueryResult<SubdomainOrg | null>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("subdomain", "resolveOrgBySubdomain", { subdomain });
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client.rpc("resolve_org_by_subdomain", {
       p_subdomain: String(subdomain || "").trim().toLowerCase(),
     });
@@ -59,6 +62,8 @@ export function normalizeSubdomainInput(v: string): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setOrgSubdomain(client: any, orgId: string, subdomain: string): Promise<QueryResult<null>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "setOrgSubdomain", { orgId, subdomain: normalizeSubdomainInput(subdomain) });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const normalized = normalizeSubdomainInput(subdomain);
     const { data, error } = await client.rpc("set_org_subdomain", {
       p_org_id: orgId,
@@ -77,6 +82,8 @@ export async function setOrgSubdomain(client: any, orgId: string, subdomain: str
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getOrgSubdomain(client: any, orgId: string): Promise<QueryResult<string | null>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "getOrgSubdomain", { orgId });
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client
       .from("organizations")
       .select("subdomain")

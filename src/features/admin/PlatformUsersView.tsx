@@ -17,6 +17,7 @@ import { tierBadge } from "@/features/admin/StaffAdminView";
 import { buildImpersonationState, IMPERSONATION_REASON_MIN, useImpersonation } from "@/features/admin/ImpersonationContext";
 
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 const fmtDate = (iso: string): string => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
 const roleLabel = (r: string): string => (ROLE_LABEL as Record<string, string>)[r] ?? r;
@@ -118,7 +119,7 @@ function Inner(): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     const [ur, sr] = await Promise.all([
       settle(listPlatformUsers(client, { limit: ADMIN_PAGE_SIZE, offset: page * ADMIN_PAGE_SIZE, search })),
       settle(getPlatformStats(client)),

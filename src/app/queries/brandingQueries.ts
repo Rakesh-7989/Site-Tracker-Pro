@@ -3,6 +3,7 @@
 
 import type { QueryResult } from "./queries";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export interface BrandingRow {
   id: string;
@@ -16,12 +17,14 @@ export interface BrandingRow {
 
 const DEFAULT_BRANDING_COLS = "id, org_id, project_id, logo_url, tagline, accent, theme";
 
-function mapBrandingRow(r: Record<string, unknown>): BrandingRow {
+function mapBrandingRow(r: Record<string, unknown>, fallbackOrgId = ""): BrandingRow {
+  const projectIdRaw = r.project_id ?? r.projectId;
+  const logoUrlRaw = r.logo_url ?? r.logoUrl;
   return {
-    id: String(r.id),
-    orgId: String(r.org_id),
-    projectId: r.project_id == null ? null : String(r.project_id),
-    logoUrl: r.logo_url == null ? null : String(r.logo_url),
+    id: String(r.id ?? fallbackOrgId),
+    orgId: String(r.org_id ?? r.orgId ?? fallbackOrgId),
+    projectId: projectIdRaw == null ? null : String(projectIdRaw),
+    logoUrl: logoUrlRaw == null ? null : String(logoUrlRaw),
     tagline: r.tagline == null ? null : String(r.tagline),
     accent: r.accent == null ? null : String(r.accent),
     theme: r.theme == null ? null : String(r.theme),
@@ -30,6 +33,13 @@ function mapBrandingRow(r: Record<string, unknown>): BrandingRow {
 
 export async function getOrgBranding(client: TypedSupabaseClient, orgId: string): Promise<QueryResult<BrandingRow | null>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.getOrgBranding(orgId);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load branding" };
+      const raw = res.data?.branding;
+      if (!raw) return { ok: true, data: null };
+      return { ok: true, data: mapBrandingRow(raw, orgId) };
+    }
     const { data, error } = await client
       .from("branding")
       .select(DEFAULT_BRANDING_COLS)
@@ -69,7 +79,7 @@ export async function listProjectBrandings(client: TypedSupabaseClient, orgId: s
       .not("project_id", "is", null);
     if (error) return { ok: false, error: String(error.message ?? error) };
     const rows = (data ?? []) as Array<Record<string, unknown>>;
-    return { ok: true, data: rows.map(mapBrandingRow) };
+    return { ok: true, data: rows.map((r) => mapBrandingRow(r)) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
@@ -82,6 +92,11 @@ export async function upsertOrgBranding(
   patch: { logoUrl?: string | null; tagline?: string | null; accent?: string | null; theme?: string | null },
 ): Promise<QueryResult<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.updateOrgBranding(orgId, patch);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to update branding" };
+      return { ok: true, data: { id: orgId } };
+    }
     const row: Record<string, unknown> = { org_id: orgId, project_id: null };
     if ("logoUrl" in patch) row.logo_url = patch.logoUrl;
     if ("tagline" in patch) row.tagline = patch.tagline;

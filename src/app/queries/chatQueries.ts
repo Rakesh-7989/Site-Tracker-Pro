@@ -5,6 +5,8 @@
 // are resolved client-side against the org member list and stored as uuid[];
 // the notify_chat_mentions trigger fans out /chat deep-link notifications.
 
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 export type CResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
 export type ChatChannelKind = "channel" | "dm";
@@ -41,14 +43,18 @@ const CHAT_SELECT = `id, channel_id, parent_id, sender_id, sender_name, body, me
 
  
 function mapMessage(r: Record<string, unknown>): ChatMessage {
-  const reactions: Record<string, string[]> = {};
-  if (Array.isArray(r.chat_message_reactions)) {
-    for (const raw of r.chat_message_reactions as Array<Record<string, unknown>>) {
+  const reactions: Record<string, string[]> = Object.create(null);
+  const array = (value: unknown): unknown[] => {
+    try {
+      const items: unknown = typeof value === "string" ? JSON.parse(value) : value;
+      return Array.isArray(items) ? items : [];
+    } catch { return []; }
+  };
+  for (const raw of array(r.chat_message_reactions) as Array<Record<string, unknown>>) {
       const emoji = String(raw.emoji ?? "");
       const uid = String(raw.user_id ?? "");
       if (!emoji || !uid) continue;
       (reactions[emoji] ??= []).push(uid);
-    }
   }
   return {
     id: String(r.id),
@@ -57,7 +63,7 @@ function mapMessage(r: Record<string, unknown>): ChatMessage {
     senderId: r.sender_id == null ? null : String(r.sender_id),
     senderName: String(r.sender_name ?? "Member"),
     body: String(r.body ?? ""),
-    mentions: Array.isArray(r.mentions) ? (r.mentions as unknown[]).map(String) : [],
+    mentions: array(r.mentions).map(String),
     replyCount: Number(r.reply_count ?? 0),
     createdAt: String(r.created_at ?? ""),
     reactions,
@@ -70,6 +76,25 @@ export async function listChannels(
   orgId: string,
 ): Promise<CResult<ChatChannel[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listChatChannels(orgId);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load channels" };
+      return {
+        ok: true,
+        data: ((res.data?.channels ?? []) as Array<Record<string, unknown>>).map(r => ({
+          id: String(r.id),
+          name: String(r.name ?? ""),
+          description: r.description == null ? null : String(r.description),
+          isArchived: Boolean(r.is_archived),
+          kind: (r.kind === "dm" ? "dm" : "channel") as ChatChannelKind,
+          scope: (r.scope === "project" ? "project" : "org") as ChatChannelScope,
+          projectId: r.project_id == null ? null : String(r.project_id),
+          visibility: (["open", "managers", "private"].includes(String(r.visibility)) ? String(r.visibility) : "open") as ChatChannel["visibility"],
+          createdAt: String(r.created_at ?? ""),
+        })),
+      };
+    }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("chat_channels")
       .select("id, name, description, is_archived, kind, scope, project_id, visibility, created_at")
       .eq("org_id", orgId)
@@ -97,6 +122,8 @@ export async function listDmPartnerNames(
   myUserId: string,
 ): Promise<CResult<Record<string, string>>> {
   if (dmChannelIds.length === 0) return { ok: true, data: {} };
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "listDmPartnerNames", { dmChannelIds });
+  if (!client) return { ok: true, data: {} };
   try {
     const { data: rows, error } = await client.from("chat_channel_members")
       .select("channel_id, profile_id")
@@ -131,6 +158,8 @@ export async function ensureProjectStream(
   client: any,
   projectId: string,
 ): Promise<CResult<{ id: string }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "ensureProjectStream", { projectId });
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { data, error } = await client.rpc("chat_ensure_project_stream", { p_project_id: projectId });
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -145,6 +174,8 @@ export async function openDm(
   orgId: string,
   otherUserId: string,
 ): Promise<CResult<{ id: string }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "openDm", { orgId, otherUserId });
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { data, error } = await client.rpc("chat_open_dm", {
       p_org_id: orgId, p_other: otherUserId,
@@ -162,6 +193,10 @@ export async function createChannel(
   const name = input.name.trim();
   if (!name) return { ok: false, error: "Channel name is required." };
   try {
+    if (isCloudflareBackendEnabled()) {
+      return cloudflareApi.action("communications", "createChannel", { ...input, name });
+    }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const isProject = !!input.projectId;
     const { data, error } = await client.from("chat_channels")
       .insert({
@@ -186,6 +221,8 @@ export async function setChannelArchived(
   channelId: string,
   archived: boolean,
 ): Promise<CResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "setChannelArchived", { channelId, archived });
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { error } = await client.from("chat_channels").update({ is_archived: archived }).eq("id", channelId);
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -198,6 +235,8 @@ export async function deleteChannel(
   client: any,
   channelId: string,
 ): Promise<CResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "deleteChannel", { channelId });
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { error } = await client.from("chat_channels").delete().eq("id", channelId);
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -213,6 +252,13 @@ export async function listChannelMessages(
   limit = 200,
 ): Promise<CResult<ChatMessage[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listChatMessages(channelId);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load messages" };
+      const all = ((res.data?.messages ?? []) as Array<Record<string, unknown>>).map(mapMessage);
+      return { ok: true, data: all.filter(m => !m.parentId).slice(-limit) };
+    }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("chat_messages")
       .select(CHAT_SELECT)
       .eq("channel_id", channelId)
@@ -240,6 +286,21 @@ export async function postChannelMessage(
   const body = input.body.trim();
   if (!body) return { ok: false, error: "Message cannot be empty." };
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.postChatMessage(
+        input.channelId,
+        {
+          body,
+          ...(input.parentId ? { parentId: input.parentId } : {}),
+          senderName: input.senderName,
+          mentions: input.mentionIds ?? [],
+        },
+        input.orgId
+      );
+      if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to post message" };
+      return { ok: true, data: { id: res.data.id } };
+    }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("chat_messages")
       .insert({
         org_id: input.orgId,
@@ -263,6 +324,11 @@ export async function listThreadReplies(
   client: any,
   messageId: string,
 ): Promise<CResult<ChatMessage[]>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.action<Record<string, unknown>[]>("communications", "listThreadReplies", { messageId });
+    return res.ok ? { ok: true, data: res.data.map(mapMessage) } : res;
+  }
+  if (!client) return { ok: true, data: [] };
   try {
     const { data, error } = await client.from("chat_messages")
       .select(CHAT_SELECT)
@@ -279,6 +345,11 @@ export async function getChatMessage(
   client: any,
   messageId: string,
 ): Promise<CResult<ChatMessage | null>> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.action<Record<string, unknown> | null>("communications", "getChatMessage", { messageId });
+    return res.ok ? { ok: true, data: res.data ? mapMessage(res.data) : null } : res;
+  }
+  if (!client) return { ok: true, data: null };
   try {
     const { data, error } = await client.from("chat_messages")
       .select(CHAT_SELECT)
@@ -295,6 +366,8 @@ export async function deleteChatMessage(
   client: any,
   messageId: string,
 ): Promise<CResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "deleteChatMessage", { messageId });
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const { error } = await client.from("chat_messages").delete().eq("id", messageId);
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -311,6 +384,8 @@ export async function toggleReaction(
   emoji: string,
   currentlyMine: boolean,
 ): Promise<CResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "toggleReaction", { messageId, emoji, currentlyMine });
+  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     if (currentlyMine) {
       const { error } = await client.from("chat_message_reactions")
@@ -333,6 +408,8 @@ export async function markChannelRead(
   channelId: string,
   userId: string,
 ): Promise<void> {
+  if (isCloudflareBackendEnabled()) { await cloudflareApi.action("communications", "markChannelRead", { channelId }); return; }
+  if (!client) return;
   try {
     await client.from("chat_channel_reads").upsert({
       channel_id: channelId, user_id: userId, last_read_at: new Date().toISOString(),
@@ -345,6 +422,8 @@ export async function fetchUnreadCounts(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   client: any,
 ): Promise<CResult<Record<string, number>>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "fetchUnreadCounts", {  });
+  if (!client) return { ok: true, data: {} };
   try {
     const { data, error } = await client.rpc("chat_unread_counts");
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -362,6 +441,8 @@ export async function mentionAllIds(
   client: any,
   channelId: string,
 ): Promise<CResult<string[]>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "mentionAllIds", { channelId });
+  if (!client) return { ok: true, data: [] };
   try {
     const { data, error } = await client.rpc("chat_mention_all_ids", { p_channel_id: channelId });
     if (error) return { ok: false, error: String(error.message ?? error) };

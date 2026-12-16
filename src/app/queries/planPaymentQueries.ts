@@ -38,7 +38,7 @@ export async function mintPlanPaymentLink(client: any, args: MintPlanPaymentLink
         data: {
           linkUrl: String(res.data.shortUrl ?? ""),
           linkId: String(res.data.linkId ?? ""),
-          amount: 0,
+          amount: Number(res.data.amountPaise ?? 0),
           env: "live",
         },
       };

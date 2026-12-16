@@ -48,5 +48,8 @@
     "crons": [
       "0 1 * * *" // 01:00 UTC (06:30 AM IST) daily promoter digest & lifecycle cron
     ]
+  },
+  "observability": {
+    "enabled": true
   }
 }

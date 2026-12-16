@@ -10,10 +10,11 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { Card, Button, Icon, Spinner } from "@/components/ui/atoms";
+import * as supabaseLib from "../../lib/supabase/supabase";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function authLib(): Promise<any> {
-  return await import("../../lib/supabase/supabase");
+  return supabaseLib;
 }
 
 type Phase = "checking" | "form" | "done" | "invalid";

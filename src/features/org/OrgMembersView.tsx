@@ -1,5 +1,7 @@
 ﻿import { useCallback, useEffect, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import {
   useAuth,
   useCanWithPlan,
@@ -102,14 +104,14 @@ function OrgMembersInner({
     setLoading(true);
     setError(null);
     const client = await getClient();
-    if (!client) {
+    if (!client && !isCloudflareBackendEnabled()) {
       setError("Backend not configured.");
       setLoading(false);
       return;
     }
     const [m, r] = await Promise.all([
-      listOrgMembers(client, orgId),
-      listOrgRoles(client, orgId),
+      listOrgMembers(client as TypedSupabaseClient, orgId),
+      listOrgRoles(client as TypedSupabaseClient, orgId),
     ]);
     if (m.ok) setMembers(m.data);
     else setError(m.error);
@@ -132,8 +134,8 @@ function OrgMembersInner({
   const handleDeactivate = useCallback(async (occupant: RoleOccupant) => {
     if (!occupant.active) return;
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); return; }
-    const res = await deactivateMember(client, orgId, occupant.profileId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
+    const res = await deactivateMember(client as TypedSupabaseClient, orgId, occupant.profileId);
     if (!res.ok) setError(res.error);
     await reload();
   }, [orgId, reload]);
@@ -141,8 +143,8 @@ function OrgMembersInner({
   const handleReactivate = useCallback(async (occupant: RoleOccupant) => {
     if (occupant.active) return;
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); return; }
-    const res = await reactivateMember(client, orgId, occupant.profileId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
+    const res = await reactivateMember(client as TypedSupabaseClient, orgId, occupant.profileId);
     if (!res.ok) setError(res.error);
     await reload();
   }, [orgId, reload]);

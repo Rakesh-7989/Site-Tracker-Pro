@@ -32,11 +32,12 @@ export async function listOrgMembers(client: TypedSupabaseClient, orgId: string)
         identityRole: String(r.role ?? r.identity_role ?? ""),
         isAdmin: String(r.role ?? "") === "admin" || Boolean(r.is_admin),
         joinedAt: String(r.joined_at ?? ""),
-        active: r.removed_at == null && r.status !== "removed",
+        active: r.removed_at == null && r.status === "active",
         customRoles: Array.isArray(r.custom_roles) ? (r.custom_roles as unknown[]).map(String) : [],
       }));
       return { ok: true, data: rows };
     }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("list_org_members", { p_org_id: orgId });
     if (error) return { ok: false, error: String(error.message ?? error) };
     const rows = ((data ?? []) as Array<Record<string, unknown>>).map(r => ({
@@ -60,13 +61,9 @@ export async function inviteNewOrgMember(
 ): Promise<MResult<{ invited: true; tempPassword?: string; emailSent?: boolean }>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.inviteOrgMember(input.orgId, {
-        email: input.email,
-        role: input.identityRole ? orgTierForIdentityRole(input.identityRole as IdentityRole) : "client",
-      });
-      if (!cf.ok) return { ok: false, error: cf.error || "Invite failed." };
-      return { ok: true, data: { invited: true, emailSent: false } };
+      return cloudflareApi.action("admin", "inviteNewOrgMember", input);
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.functions.invoke("invite_org_member", { body: { ...input, orgRole: input.identityRole ? orgTierForIdentityRole(input.identityRole as IdentityRole) : "client" } });
     if (error) {
       let msg = error.message ?? "Could not send the invite.";
@@ -82,6 +79,8 @@ export async function inviteNewOrgMember(
 
 export async function lookupUserForInvite(client: TypedSupabaseClient, email: string): Promise<MResult<InviteCandidate | null>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "lookupUserForInvite", { email });
+    if (!client) return { ok: true, data: null };
     const { data, error } = await client.rpc("lookup_user_for_invite", { p_email: email });
     if (error) return { ok: false, error: String(error.message ?? error) };
     const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
@@ -97,6 +96,8 @@ export async function addOrgMember(
   input: { orgId: string; profileId: string; role: string },
 ): Promise<MResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "addOrgMember", input);
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client
       .from("org_members")
       .upsert(
@@ -119,6 +120,8 @@ export async function inviteExistingOrgMember(
   input: { orgId: string; profileId: string; role: string; invitedBy: string },
 ): Promise<MResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "inviteExistingOrgMember", input);
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client
       .from("org_members")
       .upsert(
@@ -146,6 +149,8 @@ export async function setIdentityRole(
   identityRole: string,
 ): Promise<MResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "setIdentityRole", { profileId, identityRole });
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.rpc("set_member_identity_role", { p_profile_id: profileId, p_role: identityRole });
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };
@@ -161,6 +166,7 @@ export async function removeMember(client: TypedSupabaseClient, orgId: string, p
       if (!cf.ok) return { ok: false, error: cf.error || "Remove failed." };
       return { ok: true, data: { ok: true } };
     }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.functions.invoke("remove_org_member", { body: { orgId, profileId } });
     if (error) {
       let msg = error.message ?? "Could not remove member.";
@@ -184,6 +190,8 @@ export async function reactivateMember(client: TypedSupabaseClient, orgId: strin
 
 async function updateMember(client: TypedSupabaseClient, orgId: string, profileId: string, patch: { removed_at: string | null }): Promise<MResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "updateMember", { orgId, profileId, active: patch.removed_at === null });
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("org_members").update(patch).eq("org_id", orgId).eq("profile_id", profileId);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };
@@ -197,6 +205,8 @@ export async function assignCustomRole(
   input: { orgId: string; profileId: string; orgRoleId: string; assignedBy: string },
 ): Promise<MResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "assignCustomRole", input);
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client
       .from("org_member_roles")
       .upsert(
@@ -215,6 +225,8 @@ export async function unassignCustomRole(
   input: { orgId: string; profileId: string; orgRoleId: string },
 ): Promise<MResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("admin", "unassignCustomRole", input);
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { error } = await client.from("org_member_roles").delete()
       .eq("org_id", input.orgId).eq("profile_id", input.profileId).eq("org_role_id", input.orgRoleId);
     if (error) return { ok: false, error: String(error.message ?? error) };

@@ -16,6 +16,8 @@ import { listSupportTickets, listOrgsBrief, type Ticket, type OrgBrief } from "@
 import { listUpgradeRequests, type UpgradeRequest, type UpgradeStatus } from "@/app/queries/upgradeQueries";
 import { listAuditLog, type AuditLogRow } from "@/app/queries/auditLogQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 const PLATFORM_CAPS = [
   "platform:users:manage",
@@ -186,14 +188,14 @@ function Inner(): JSX.Element {
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
 
     const [sr, tr, ur, fr, or] = await Promise.all([
       settle(getPlatformStats(client)),
-      settle(listSupportTickets(client)),
+      settle(listSupportTickets(client as TypedSupabaseClient)),
       settle(listUpgradeRequests(client, { limit: 50 })),
       settle(listAuditLog(client, undefined, { limit: 10 })),
-      settle(listOrgsBrief(client)),
+      settle(listOrgsBrief(client as TypedSupabaseClient)),
     ]);
 
     if (sr.ok && sr.data) setStats(sr.data); else setError(sr.error ?? "Failed to load platform stats.");

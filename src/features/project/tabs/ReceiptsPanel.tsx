@@ -5,6 +5,8 @@ import { Input, Select } from "@/components/ui/forms";
 import { fmtRupees } from "@/app/queries/financeQueries";
 import { listReceipts, addReceipt, deleteReceipt, listPaymentTimeline, type Receipt, type ReceiptInput, type PaymentTimelineEvent } from "@/app/queries/receiptQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 
 const METHODS = [{ value: "bank", label: "Bank" }, { value: "cash", label: "Cash" }, { value: "upi", label: "UPI" }, { value: "cheque", label: "Cheque" }, { value: "other", label: "Other" }];
@@ -32,10 +34,11 @@ export function ReceiptsPanel({ projectId, targetType, targetId, summary }: {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const typedClient = client as TypedSupabaseClient;
     const [receiptsRes, timelineRes] = await Promise.all([
-      listReceipts(client, projectId, targetType, targetId),
-      listPaymentTimeline(client, projectId, targetType, targetId),
+      listReceipts(typedClient, projectId, targetType, targetId),
+      listPaymentTimeline(typedClient, projectId, targetType, targetId),
     ]);
     if (receiptsRes.ok) setRows(receiptsRes.data); else setError(receiptsRes.error);
     if (timelineRes.ok) setTimeline(timelineRes.data); else setError(timelineRes.error);

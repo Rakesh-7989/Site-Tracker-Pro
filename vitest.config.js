@@ -29,6 +29,7 @@ export default mergeConfig(
           "src/lib/**/*.ts",
           "src/modules/**/*.ts",
           "src/plugins/**/*.ts",
+          "workers/api/src/**/*.ts",
         ],
         reporter: ["text", "html", "json-summary"],
         reportsDirectory: "coverage",

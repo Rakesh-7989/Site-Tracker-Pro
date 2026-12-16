@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TypedSupabaseClient } from "./db";
 import type { Database } from "./database.types";
 import { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY } from "./supabasePublicConfig";
-import { cloudflareAuth, isCloudflareBackendEnabled } from "../api/cloudflareClient";
+import { cloudflareApi, cloudflareAuth, isCloudflareBackendEnabled } from "../api/cloudflareClient";
 
 const ENV: Record<string, string | undefined> = typeof import.meta !== "undefined" ? import.meta.env : {};
 
@@ -48,7 +48,7 @@ export function getCanonicalAppUrl(): string {
 }
 
 export function isSupabaseEnabled(): boolean {
-  return BACKEND_MODE === "supabase" && !!SUPABASE_URL && !!SUPABASE_ANON_KEY;
+  return !isCloudflareBackendEnabled() && BACKEND_MODE === "supabase" && !!SUPABASE_URL && !!SUPABASE_ANON_KEY;
 }
 
 export async function getClient(): Promise<SupabaseClient | null> {
@@ -114,6 +114,9 @@ interface FetchOrgQuotaResult extends AuthResult {
 }
 
 export async function signInWithMagicLink(email: string): Promise<AuthResult> {
+  if (isCloudflareBackendEnabled()) {
+    return cloudflareAuth.requestMagicLink(String(email || "").trim());
+  }
   const sb = await getSupabaseClient();
   if (!sb) return { ok: false, error: "backend-disabled" };
   const { error } = await (sb as TypedSupabaseClient).auth.signInWithOtp({
@@ -227,6 +230,9 @@ export async function signInWithPassword(email: string, password: string): Promi
 }
 
 export async function resetPassword(email: string): Promise<AuthResult> {
+  if (isCloudflareBackendEnabled()) {
+    return cloudflareAuth.requestPasswordReset(String(email || "").trim());
+  }
   const sb = await getSupabaseClient();
   if (!sb) return { ok: false, error: "backend-disabled" };
   const { error } = await (sb as TypedSupabaseClient).auth.resetPasswordForEmail(
@@ -251,6 +257,10 @@ interface RedeemStaffInviteArgs {
 }
 
 export async function redeemStaffInvite({ token, name, email, password }: RedeemStaffInviteArgs): Promise<RedeemStaffInviteResult> {
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.action<{ email: string }>("staffJoin", "redeemStaffInvite", { token, name, email, password });
+    return res.ok ? { ok: true, email: res.data.email } : res;
+  }
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return { ok: false, error: "backend-disabled" };
   let res: Response;
   try {
@@ -273,6 +283,10 @@ export async function redeemStaffInvite({ token, name, email, password }: Redeem
 }
 
 export async function acceptOrgInvitation(token: string): Promise<AcceptOrgInvitationResult> {
+  if (isCloudflareBackendEnabled()) {
+    const result = await cloudflareApi.action<{ orgId: string; role: string }>("orgInvite", "acceptOrgInvitation", { token });
+    return result.ok ? { ok: true, ...result.data } : result;
+  }
   const sb = await getSupabaseClient();
   if (!sb) return { ok: false, error: "backend-disabled" };
   const { data, error } = await (sb as TypedSupabaseClient).rpc("accept_org_invitation", { p_token: token });
@@ -421,7 +435,7 @@ export async function migrateLocalToBackend(): Promise<MigrationResult> {
   return { keys: totalKeys, rows: totalRows };
 }
 
-export function isAuthAvailable(): boolean { return isSupabaseEnabled(); }
+export function isAuthAvailable(): boolean { return isSupabaseEnabled() || isCloudflareBackendEnabled(); }
 
 interface ProbeResult {
   state: "off" | "live" | "degraded" | "offline";
@@ -429,6 +443,16 @@ interface ProbeResult {
 }
 
 export async function probeConnection(): Promise<ProbeResult> {
+  if (isCloudflareBackendEnabled()) {
+    try {
+      const res = await fetch("/api/health");
+      return res.ok
+        ? { state: "live", detail: "cloudflare-workers" }
+        : { state: "offline", detail: "cloudflare health check failed" };
+    } catch {
+      return { state: "offline", detail: "cloudflare health check failed" };
+    }
+  }
   if (!isSupabaseEnabled()) return { state: "off", detail: "VITE_BACKEND=local" };
   try {
     const sb = await getSupabaseClient();

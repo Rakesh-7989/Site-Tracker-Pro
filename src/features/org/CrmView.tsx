@@ -12,6 +12,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { PlanGate, useOrgSwitcher, useCan } from "@/auth";
 import { defaultProjectTypeFor } from "@/auth/segmentConfig";
 import { useAction } from "@/hooks/useAction";
@@ -85,8 +87,8 @@ function Pipeline({ orgId }: { orgId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError(t("crm.backendError")); setLoading(false); return; }
-    const res = await listOrgLeads(client, orgId); if (res.ok) setLeads(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("crm.backendError")); setLoading(false); return; }
+    const res = await listOrgLeads(client as TypedSupabaseClient, orgId); if (res.ok) setLeads(res.data); else setError(res.error); setLoading(false);
   }, [orgId, t]);
   useEffect(() => { void reload(); }, [reload]);
 
@@ -101,7 +103,7 @@ function Pipeline({ orgId }: { orgId: string }): JSX.Element {
     .filter(l => ownerFilter === "all" || l.ownerId === ownerFilter);
 
   const handleCreate = async (input: LeadInput) => {
-    const client = await getClient(); if (!client) return;
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     let done = false;
     await run("create", async c => { const r = await createLead(c, orgId, input); done = r.ok; return r; });
     if (done) setCreating(false);
@@ -109,7 +111,7 @@ function Pipeline({ orgId }: { orgId: string }): JSX.Element {
 
   const handleHandoff = async (lead: Lead) => {
     const type = defaultProjectTypeFor(activeOrg?.segment) as string;
-    const client = await getClient(); if (!client) return;
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
     let projectId: string | null = null;
     await run("handoff", async c => {
       const r = await createProjectFromLead(c, {
@@ -305,8 +307,8 @@ function LeadDrawer({ lead, canManage, onClose, onAdvance, onMove, onDelete, onH
   const rename = async () => {
     const v = name.trim(); if (!v || v === lead.name) return;
     setSaving(true); setMsg(null);
-    const client = await getClient(); if (!client) { setMsg(t("crm.backendError")); setSaving(false); return; }
-    const r = await updateLead(client, lead.id, { name: v });
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setMsg(t("crm.backendError")); setSaving(false); return; }
+    const r = await updateLead(client as TypedSupabaseClient, lead.id, { name: v });
     setMsg(r.ok ? t("crm.save") : r.error); setSaving(false);
   };
 
@@ -380,24 +382,24 @@ function MeetingsPanel({ leadId, canManage }: { leadId: string; canManage: boole
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError(t("crm.backendError")); setLoading(false); return; }
-    const res = await listLeadMeetings(client, leadId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("crm.backendError")); setLoading(false); return; }
+    const res = await listLeadMeetings(client as TypedSupabaseClient, leadId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [leadId, t]);
   useEffect(() => { void reload(); }, [reload]);
 
   const add = async () => {
     if (!sched) return;
-    const client = await getClient(); if (!client) return;
-    const r = await addMeeting(client, leadId, { scheduledAt: new Date(sched).toISOString(), agenda: agenda.trim() || null });
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const r = await addMeeting(client as TypedSupabaseClient, leadId, { scheduledAt: new Date(sched).toISOString(), agenda: agenda.trim() || null });
     if (r.ok) { setSched(""); setAgenda(""); void reload(); }
   };
   const outcome = async (id: string, o: "pending" | "done" | "cancelled" | "no_show") => {
-    const client = await getClient(); if (!client) return;
-    await setMeetingOutcome(client, id, o); void reload();
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    await setMeetingOutcome(client as TypedSupabaseClient, id, o); void reload();
   };
   const del = async (id: string) => {
-    const client = await getClient(); if (!client) return;
-    await deleteMeeting(client, id); void reload();
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    await deleteMeeting(client as TypedSupabaseClient, id); void reload();
   };
 
   if (loading) return (
@@ -460,25 +462,25 @@ function QuotationsPanel({ leadId, canManage }: { leadId: string; canManage: boo
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError(t("crm.backendError")); setLoading(false); return; }
-    const res = await listLeadQuotations(client, leadId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("crm.backendError")); setLoading(false); return; }
+    const res = await listLeadQuotations(client as TypedSupabaseClient, leadId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [leadId, t]);
   useEffect(() => { void reload(); }, [reload]);
 
   const add = async () => {
     const n = Number(amount); if (!Number.isFinite(n) || n < 0) return;
-    const client = await getClient(); if (!client) return;
-    const r = await addQuotation(client, leadId, { title: title.trim() || null, amount: n, validUntil: valid || null });
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const r = await addQuotation(client as TypedSupabaseClient, leadId, { title: title.trim() || null, amount: n, validUntil: valid || null });
     if (r.ok) { setTitle(""); setAmount(""); setValid(""); void reload(); }
   };
   const setStatus = async (id: string, s: "draft" | "sent" | "accepted" | "rejected" | "superseded") => {
-    const client = await getClient(); if (!client) return;
-    await setQuoteStatus(client, id, s); void reload();
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    await setQuoteStatus(client as TypedSupabaseClient, id, s); void reload();
   };
   const accepted = canManage ? acceptedQuote(rows) : null;
   const convert = async (q: LeadQuotation) => {
-    const client = await getClient(); if (!client) return;
-    const r = await acceptQuotationAsAgreement(client, q.id);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const r = await acceptQuotationAsAgreement(client as TypedSupabaseClient, q.id);
     if (r.ok) { void reload(); }
   };
 
@@ -544,20 +546,20 @@ function AgreementsPanel({ leadId, canManage }: { leadId: string; canManage: boo
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError(t("crm.backendError")); setLoading(false); return; }
-    const res = await listLeadAgreements(client, leadId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError(t("crm.backendError")); setLoading(false); return; }
+    const res = await listLeadAgreements(client as TypedSupabaseClient, leadId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [leadId, t]);
   useEffect(() => { void reload(); }, [reload]);
 
   const add = async () => {
     const n = Number(amount); if (!Number.isFinite(n) || n < 0) return;
-    const client = await getClient(); if (!client) return;
-    const r = await addAgreement(client, leadId, { title: title.trim() || null, amount: n });
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const r = await addAgreement(client as TypedSupabaseClient, leadId, { title: title.trim() || null, amount: n });
     if (r.ok) { setTitle(""); setAmount(""); void reload(); }
   };
   const setStatus = async (id: string, s: "pending" | "signed" | "rejected" | "cancelled", signer?: string) => {
-    const client = await getClient(); if (!client) return;
-    await setAgreementStatus(client, id, s, signer); void reload();
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    await setAgreementStatus(client as TypedSupabaseClient, id, s, signer); void reload();
   };
 
   if (loading) return (

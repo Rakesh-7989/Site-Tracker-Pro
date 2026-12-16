@@ -37,6 +37,7 @@ interface R2Bucket {
   put(key: string, value: unknown, options?: unknown): Promise<{ key: string; size: number; etag: string }>;
   get(key: string): Promise<R2ObjectBody | null>;
   delete(key: string): Promise<void>;
+  list(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date; httpMetadata?: { contentType?: string } }>; truncated: boolean; cursor?: string }>;
 }
 
 interface KVNamespace {

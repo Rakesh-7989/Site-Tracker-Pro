@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from "vitest";
 import {
   sha256Hex, hashAuditRow, merkleRoot, anchorDigest,
@@ -150,17 +151,17 @@ describe("blockchainAnchor — polygonAdapter construction", () => {
     expect(() => polygonAdapter({ network: "ethereum", rpcUrl: "x", contractAddress: "y", signer: { sendTransaction() {} } })).toThrow(/network/i);
   });
   it("rejects missing rpcUrl", () => {
-    expect(() => polygonAdapter({ network: "polygon-mumbai", contractAddress: "y", signer: { sendTransaction() {} } })).toThrow(/rpcUrl/i);
+    expect(() => polygonAdapter({ network: "polygon-amoy", contractAddress: "y", signer: { sendTransaction() {} } })).toThrow(/rpcUrl/i);
   });
   it("rejects missing contractAddress", () => {
-    expect(() => polygonAdapter({ network: "polygon-mumbai", rpcUrl: "x", signer: { sendTransaction() {} } })).toThrow(/contractAddress/i);
+    expect(() => polygonAdapter({ network: "polygon-amoy", rpcUrl: "x", signer: { sendTransaction() {} } })).toThrow(/contractAddress/i);
   });
   it("rejects missing signer", () => {
-    expect(() => polygonAdapter({ network: "polygon-mumbai", rpcUrl: "x", contractAddress: "y" })).toThrow(/signer/i);
+    expect(() => polygonAdapter({ network: "polygon-amoy", rpcUrl: "x", contractAddress: "y" })).toThrow(/signer/i);
   });
   it("accepts a valid config and constructs", () => {
-    const a = polygonAdapter({ network: "polygon-mumbai", rpcUrl: "x", contractAddress: "0xc", signer: { sendTransaction: () => ({ hash: "0xt" }) } });
-    expect(a.network).toBe("polygon-mumbai");
+    const a = polygonAdapter({ network: "polygon-amoy", rpcUrl: "x", contractAddress: "0xc", signer: { sendTransaction: () => ({ hash: "0xt" }) } });
+    expect(a.network).toBe("polygon-amoy");
     expect(a.contractAddress).toBe("0xc");
   });
 });
@@ -169,7 +170,7 @@ describe("blockchainAnchor — polygonAdapter.anchor encoding", () => {
   it("calls signer.sendTransaction with selector + padded 32-byte root", async () => {
     const calls = [];
     const a = polygonAdapter({
-      network: "polygon-mumbai",
+      network: "polygon-amoy",
       rpcUrl: "https://x.test",
       contractAddress: "0xCONTRACT",
       signer: {
@@ -187,7 +188,7 @@ describe("blockchainAnchor — polygonAdapter.anchor encoding", () => {
   it("accepts custom selector when caller provides one (different contract)", async () => {
     const calls = [];
     const a = polygonAdapter({
-      network: "polygon-mumbai", rpcUrl: "x", contractAddress: "0xC",
+      network: "polygon-amoy", rpcUrl: "x", contractAddress: "0xC",
       signer: { sendTransaction(tx) { calls.push(tx); return { hash: "0x1" }; } },
     });
     await a.anchor("a".repeat(64), { selector: "0xdeadbeef" });
@@ -197,7 +198,7 @@ describe("blockchainAnchor — polygonAdapter.anchor encoding", () => {
   it("strips 0x prefix and pads to 64 hex chars", async () => {
     const calls = [];
     const a = polygonAdapter({
-      network: "polygon-mumbai",
+      network: "polygon-amoy",
       rpcUrl: "x", contractAddress: "0xC",
       signer: { sendTransaction(tx) { calls.push(tx); return { hash: "0x1" }; } },
     });
@@ -211,7 +212,7 @@ describe("blockchainAnchor — polygonAdapter.anchor encoding", () => {
   it("awaits tx.wait() when present (ethers.js style)", async () => {
     let waited = false;
     const a = polygonAdapter({
-      network: "polygon-mumbai", rpcUrl: "x", contractAddress: "0xC",
+      network: "polygon-amoy", rpcUrl: "x", contractAddress: "0xC",
       signer: {
         sendTransaction() {
           return { hash: "0xt", wait: async () => { waited = true; return { hash: "0xt", blockNumber: 42 }; } };
@@ -226,8 +227,8 @@ describe("blockchainAnchor — polygonAdapter.anchor encoding", () => {
 });
 
 describe("blockchainAnchor — polygonscanUrl", () => {
-  it("uses Amoy explorer for mumbai (Polygon retired old Mumbai testnet → Amoy)", () => {
-    expect(polygonscanUrl("polygon-mumbai", "0xabc")).toContain("amoy.polygonscan.com");
+  it("uses Amoy explorer for amoy", () => {
+    expect(polygonscanUrl("polygon-amoy", "0xabc")).toContain("amoy.polygonscan.com");
   });
   it("uses polygonscan.com for mainnet", () => {
     expect(polygonscanUrl("polygon-mainnet", "0xabc")).toContain("polygonscan.com");
@@ -239,7 +240,7 @@ describe("blockchainAnchor — polygonscanUrl", () => {
 });
 
 describe("blockchainAnchor — config vocab", () => {
-  it("SUPPORTED_NETWORKS lists mumbai + mainnet", () => {
-    expect(SUPPORTED_NETWORKS.sort()).toEqual(["polygon-mainnet", "polygon-mumbai"].sort());
+  it("SUPPORTED_NETWORKS lists amoy + mainnet", () => {
+    expect(SUPPORTED_NETWORKS.sort()).toEqual(["polygon-mainnet", "polygon-amoy"].sort());
   });
 });

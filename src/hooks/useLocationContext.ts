@@ -31,6 +31,9 @@ import {
   type SpatialHierarchy,
   type SpatialLevel,
 } from "@/app/queries/spaceQueries";
+import { getSupabaseClient } from "../lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 
 export interface LocationContext {
   /** Whether the space module is enabled for the active org. */
@@ -73,14 +76,10 @@ export function useLocationContext(projectId?: string): LocationContext {
     void (async () => {
       setLoading(true);
       setError(null);
-      // Dynamic import mirrors useProject.ts (avoids importing lib/supabase
-      // at module load so the auth layer stays dependency-free).
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const mod: any = await import("../lib/supabase/supabase");
-      const client = await mod.getSupabaseClient();
+      const client = await getSupabaseClient();
       if (cancelled) return;
-      if (!client) { setLoading(false); setError("Backend not configured."); return; }
-      const res = await loadProjectHierarchy(client, projectId);
+      if (!client && !isCloudflareBackendEnabled()) { setLoading(false); setError("Backend not configured."); return; }
+      const res = await loadProjectHierarchy(client as TypedSupabaseClient, projectId);
       if (cancelled) return;
       if (!res.ok) { setLoading(false); setError(res.error); return; }
       setHierarchy(res.data);

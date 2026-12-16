@@ -4,6 +4,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { storageByBucket, storagePercent, storageUsed, storageTotal, storageRemaining } from "@/app/queries/storageQuotaQueries";
 import { Card, ProgressBar, Alert, Badge } from "@/components/ui/atoms";
 
@@ -22,11 +24,11 @@ export function QuotaMeter({ orgId }: { orgId: string }): JSX.Element {
   const load = useCallback(async () => {
     setState({ loading: true, data: null, error: null });
     const client = await getClient();
-    if (!client) {
+    if (!client && !isCloudflareBackendEnabled()) {
       setState({ loading: false, data: null, error: "Backend not configured." });
       return;
     }
-    const data = await storageByBucket(client, orgId);
+    const data = await storageByBucket(client as unknown as TypedSupabaseClient, orgId);
     if (!data.ok) {
       setState({ loading: false, data: null, error: data.error ?? "Failed to load quota." });
       return;

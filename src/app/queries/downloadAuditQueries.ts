@@ -8,7 +8,8 @@
 // self + member; no update/delete. So the org rollup only surfaces downloads
 // from projects the caller can already see.
 
-import type { MemberProjectScope } from "./queries";
+import { listProjectsForOrg, type MemberProjectScope } from "./queries";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -57,6 +58,19 @@ export interface UserBrief { id: string; name: string; }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function logDownloadEvent(client: any, input: DownloadEventInput): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.logDownloadEvent({
+        projectId: input.projectId,
+        register: input.register,
+        refId: input.refId,
+        fileName: input.fileName,
+        filePath: input.filePath,
+        sizeBytes: input.sizeBytes ?? 0,
+      });
+      if (!res.ok) return er(res.error ?? "Failed to log download event");
+      return ok({ ok: true });
+    }
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("download_events").insert({
       project_id: input.projectId,
       register: input.register,
@@ -73,6 +87,12 @@ export async function logDownloadEvent(client: any, input: DownloadEventInput): 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgProjectsBrief(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<ProjectBrief[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const projects = await listProjectsForOrg(client, orgId, scope);
+      if (!projects.ok) return er(projects.error);
+      return ok(projects.data.map(({ id, name, type }) => ({ id, name, type })));
+    }
+    if (!client) return { ok: true, data: [] };
     let q = client
       .from("projects")
       .select("id, name, type")
@@ -100,6 +120,34 @@ const DOWNLOAD_SELECT = "id, project_id, register, ref_id, file_name, file_path,
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgDownloadEvents(client: any, orgId: string, limit = 200, scope: MemberProjectScope = { mode: "all" }): Promise<Result<DecoratedDownloadEvent[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listOrgDownloadEvents(orgId, limit);
+      if (!res.ok) return er(res.error ?? "Failed to load download audit");
+      const raw = (res.data?.events ?? []) as Array<Record<string, unknown>>;
+      const allowed = scope.mode === "member" ? new Set(scope.projectIds) : null;
+      const filtered = allowed ? raw.filter(r => allowed.has(String(r.project_id ?? ""))) : raw;
+      const events: DownloadEvent[] = filtered.map(r => ({
+        id: String(r.id),
+        projectId: String(r.project_id ?? ""),
+        register: asRegister(r.register),
+        refId: String(r.ref_id ?? ""),
+        fileName: String(r.file_name ?? ""),
+        filePath: String(r.file_path ?? ""),
+        sizeBytes: Number(r.size_bytes ?? 0),
+        downloadedBy: r.downloaded_by == null ? null : String(r.downloaded_by),
+        downloadedAt: String(r.downloaded_at ?? ""),
+      }));
+      const projects: ProjectBrief[] = filtered.map(r => ({
+        id: String(r.project_id ?? ""),
+        name: String(r.project_name ?? ""),
+        type: null,
+      }));
+      const users: UserBrief[] = filtered
+        .filter(r => r.downloaded_by != null)
+        .map(r => ({ id: String(r.downloaded_by), name: String(r.downloaded_by_name ?? "") }));
+      return ok(decorateDownloadEvents(events, projects, users));
+    }
+    if (!client) return { ok: true, data: [] };
     const projectsRes = await listOrgProjectsBrief(client, orgId, scope);
     if (!projectsRes.ok) return projectsRes;
     if (projectsRes.data.length === 0) return ok([]);

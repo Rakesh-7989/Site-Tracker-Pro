@@ -9,6 +9,8 @@ import { useSession } from "@/auth/OrganizationContext";
 
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 function PBar({ v }: { v: number }) {
   return (
     <div className="w-full h-2 bg-secondary rounded-full overflow-hidden">
@@ -31,8 +33,8 @@ export function PMView(): JSX.Element {
       if (!orgId) { setLoading(false); return; }
       setError(null);
       const client = await getClient();
-      if (!client) { setError("Backend not configured."); setLoading(false); return; }
-      const [pRes, nRes] = await Promise.all([listPMProjects(client, orgId, memberProjectScope(session)), listPMNotifications(client)]);
+      if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+      const [pRes, nRes] = await Promise.all([listPMProjects(client as TypedSupabaseClient, orgId, memberProjectScope(session)), listPMNotifications(client as TypedSupabaseClient)]);
       if (pRes.ok) setProjects(pRes.data); else setError(pRes.error);
       if (nRes.ok) setNotifs(nRes.data); else setError(nRes.error);
       setLoading(false);

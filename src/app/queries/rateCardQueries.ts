@@ -5,6 +5,7 @@
 // The billing engine falls back to it when a time entry has no rate snapshot.
 
 import { localDateISO } from "@/lib/utils/dateLocal";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -25,6 +26,21 @@ export interface RateCard {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listRateCards(client: any, projectId: string): Promise<Result<RateCard[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("procurement", "listRateCards", { projectId });
+      if (!res.ok) return er(res.error ?? "Failed to load rate cards");
+      return ok(res.data.map(r => ({
+        id: String(r.id),
+        projectId: String(r.project_id ?? projectId),
+        profileId: String(r.profile_id ?? ""),
+        memberName: r.profile_name == null ? null : String(r.profile_name),
+        rate: Number(r.rate ?? 0),
+        effectiveFrom: String(r.effective_from ?? ""),
+        notes: r.notes == null ? null : String(r.notes),
+        createdAt: String(r.created_at ?? ""),
+      })));
+    }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("rate_cards")
       .select("id, project_id, profile_id, rate, effective_from, notes, created_at, profiles(name)")
@@ -49,6 +65,8 @@ export async function upsertRateCard(client: any, input: {
   projectId: string; profileId: string; rate: number; effectiveFrom?: string; notes?: string;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("procurement", "upsertRateCard", { ...input, effectiveFrom: input.effectiveFrom || localDateISO() });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client
       .from("rate_cards")
       .upsert({
@@ -65,6 +83,8 @@ export async function upsertRateCard(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteRateCard(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deleteRateCard", { id });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("rate_cards").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });

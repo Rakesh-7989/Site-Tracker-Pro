@@ -6,6 +6,8 @@ import { DataTable } from "@/components/ui/DataTable";
 import { listVendors, createVendor, setVendorRating, deleteVendor, type Vendor } from "@/app/queries/vendorQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 
 export function VendorsView(): JSX.Element {
@@ -25,8 +27,8 @@ function Inner({ orgId, canManage }: { orgId: string; canManage: boolean }): JSX
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listVendors(client, orgId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listVendors(client as TypedSupabaseClient, orgId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [orgId]);
   useEffect(() => { void reload(); }, [reload]);
   const { busy, run } = useAction(reload, setError);

@@ -19,6 +19,7 @@ type RecorderState = "idle" | "requesting" | "recording" | "done" | "error";
 export function VoiceNoteRecorder({ onRecorded, onTranscribe, transcribing, disabled }: VoiceNoteRecorderProps): JSX.Element {
   const t = useT();
   const mediaRecorder = useRef<MediaRecorder | null>(null);
+  const mediaStream = useRef<MediaStream | null>(null);
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [state, setState] = useState<RecorderState>("idle");
@@ -32,6 +33,10 @@ export function VoiceNoteRecorder({ onRecorded, onTranscribe, transcribing, disa
       if (mediaRecorder.current && mediaRecorder.current.state !== "inactive") {
         mediaRecorder.current.stop();
       }
+      if (mediaStream.current) {
+        mediaStream.current.getTracks().forEach(track => track.stop());
+        mediaStream.current = null;
+      }
     };
   }, []);
 
@@ -40,6 +45,7 @@ export function VoiceNoteRecorder({ onRecorded, onTranscribe, transcribing, disa
     setState("requesting");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStream.current = stream;
       const rec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "audio/mp4" });
       mediaRecorder.current = rec;
       chunks.current = [];
@@ -52,6 +58,7 @@ export function VoiceNoteRecorder({ onRecorded, onTranscribe, transcribing, disa
 
       rec.onstop = () => {
         stream.getTracks().forEach(t => t.stop());
+        mediaStream.current = null;
         const blob = new Blob(chunks.current, { type: rec.mimeType });
         setRecordedBlob(blob);
         setState("done");
@@ -60,6 +67,7 @@ export function VoiceNoteRecorder({ onRecorded, onTranscribe, transcribing, disa
 
       rec.onerror = () => {
         stream.getTracks().forEach(t => t.stop());
+        mediaStream.current = null;
         setError(t("dpr.recorder.errRecordingFailed"));
         setState("error");
       };

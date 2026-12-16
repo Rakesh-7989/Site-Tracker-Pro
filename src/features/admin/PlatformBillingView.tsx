@@ -14,6 +14,8 @@ import { fmtMrr } from "@/features/admin/PlatformOrgsView";
 
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 // ── Pure helpers (exported for the phase unit tests) ──────────────────────────
 
@@ -63,8 +65,8 @@ export function PlatformBillingView(): JSX.Element {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listOrgBillingRows(client);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listOrgBillingRows(client as TypedSupabaseClient);
     if (res.ok) setOrgs(res.data); else setError(res.error);
     setLoading(false);
   }, []);

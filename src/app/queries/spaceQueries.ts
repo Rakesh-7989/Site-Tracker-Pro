@@ -1,4 +1,5 @@
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 // SiteTrack Pro — Spatial query layer (VNEXT-005 / P1.4).
 // CRUD + normalizers for the spatial hierarchy tables (migration 206):
@@ -90,21 +91,21 @@ const asBuilding = (r: Record<string, unknown>): SpatialBuilding => ({
 const asFloor = (r: Record<string, unknown>): SpatialFloor => ({
   id: String(r.id),
   buildingId: String(r.building_id),
-  level: Number(r.level ?? 0),
+  level: Number(r.level ?? r.floor_number ?? 0),
   name: r.name == null ? null : String(r.name),
 });
 
 const asZone = (r: Record<string, unknown>): SpatialZone => ({
   id: String(r.id),
   floorId: String(r.floor_id),
-  zoneName: String(r.zone_name ?? ""),
+  zoneName: String(r.zone_name ?? r.name ?? ""),
   zoneType: String(r.zone_type ?? ""),
 });
 
 const asRoom = (r: Record<string, unknown>): SpatialRoom => ({
   id: String(r.id),
   zoneId: String(r.zone_id),
-  roomName: String(r.room_name ?? ""),
+  roomName: String(r.room_name ?? r.name ?? ""),
   roomType: r.room_type == null ? null : String(r.room_type),
 });
 
@@ -116,6 +117,11 @@ export async function listSites(
   projectId?: string,
 ): Promise<Result<SpatialSite[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listSpatialSites", { projectId });
+      return res.ok ? ok(res.data.map(asSite)) : res;
+    }
+    if (!client) return ok([]);
     const table = client.from("sites");
     let query = table.select("*").order("name");
     if (projectId) query = query.eq("project_id", projectId);
@@ -130,6 +136,11 @@ export async function listSites(
 /** List buildings for a site. */
 export async function listBuildings(client: TypedSupabaseClient, siteId: string): Promise<Result<SpatialBuilding[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listSpatialBuildings", { siteId });
+      return res.ok ? ok(res.data.map(asBuilding)) : res;
+    }
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("buildings")
       .select("*")
@@ -145,6 +156,11 @@ export async function listBuildings(client: TypedSupabaseClient, siteId: string)
 /** List floors for a building. NOTE: the 206 table is `spatial_floors`. */
 export async function listFloors(client: TypedSupabaseClient, buildingId: string): Promise<Result<SpatialFloor[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listSpatialFloors", { buildingId });
+      return res.ok ? ok(res.data.map(asFloor)) : res;
+    }
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("spatial_floors")
       .select("*")
@@ -160,6 +176,11 @@ export async function listFloors(client: TypedSupabaseClient, buildingId: string
 /** List zones for a floor. */
 export async function listZones(client: TypedSupabaseClient, floorId: string): Promise<Result<SpatialZone[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listSpatialZones", { floorId });
+      return res.ok ? ok(res.data.map(asZone)) : res;
+    }
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("zones")
       .select("*")
@@ -175,6 +196,11 @@ export async function listZones(client: TypedSupabaseClient, floorId: string): P
 /** List rooms for a zone. */
 export async function listRooms(client: TypedSupabaseClient, zoneId: string): Promise<Result<SpatialRoom[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listSpatialRooms", { zoneId });
+      return res.ok ? ok(res.data.map(asRoom)) : res;
+    }
+    if (!client) return ok([]);
     const { data, error } = await client
       .from("rooms")
       .select("*")
@@ -198,6 +224,22 @@ export async function loadProjectHierarchy(
   projectId: string,
 ): Promise<Result<SpatialHierarchy>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.getProjectSpatialHierarchy(projectId);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load spatial hierarchy" };
+      const raw = res.data?.hierarchy ?? res.data;
+      return ok({
+        projectId,
+        sites: ((raw?.sites ?? []) as Array<Record<string, unknown>>).map(asSite),
+        buildings: ((raw?.buildings ?? []) as Array<Record<string, unknown>>).map(asBuilding),
+        floors: ((raw?.floors ?? []) as Array<Record<string, unknown>>).map(asFloor),
+        zones: ((raw?.zones ?? []) as Array<Record<string, unknown>>).map(asZone),
+        rooms: ((raw?.rooms ?? []) as Array<Record<string, unknown>>).map(asRoom),
+      });
+    }
+
+    if (!client) return ok({ projectId, sites: [], buildings: [], floors: [], zones: [], rooms: [] });
+
     const sites = await listSites(client, projectId);
     if (!sites.ok) return sites;
     const siteIds = sites.data.map(s => s.id);
@@ -237,6 +279,269 @@ export async function loadProjectHierarchy(
     const rooms = ((rd ?? []) as Array<Record<string, unknown>>).map(asRoom);
 
     return ok({ projectId, sites: sites.data, buildings, floors, zones, rooms });
+  } catch (e) {
+    return dbe(e as { message?: string });
+  }
+}
+
+const LEVEL_TABLE: Record<SpatialLevel, "sites" | "buildings" | "spatial_floors" | "zones" | "rooms"> = {
+  site: "sites",
+  building: "buildings",
+  floor: "spatial_floors",
+  zone: "zones",
+  room: "rooms",
+};
+
+/** Create a site node under a project. */
+export async function createSite(
+  client: TypedSupabaseClient,
+  input: {
+    projectId: string;
+    name: string;
+    code?: string | null;
+    status?: string;
+    organizationId?: string;
+    orgId?: string;
+  },
+): Promise<Result<{ id: string }>> {
+  try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createSpatialNode(
+        input.projectId,
+        "site",
+        {
+          name: input.name,
+          ...(input.code !== undefined ? { code: input.code } : {}),
+          ...(input.status !== undefined ? { status: input.status } : {}),
+        },
+        input.orgId ?? input.organizationId,
+      );
+      if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create site" };
+      return ok({ id: res.data.id });
+    }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    const { data, error } = await client
+      .from("sites")
+      .insert({
+        project_id: input.projectId,
+        organization_id: input.organizationId ?? input.orgId ?? "",
+        name: input.name,
+        code: input.code ?? null,
+        status: input.status ?? "active",
+      })
+      .select("id")
+      .single();
+    if (error) return dbe(error);
+    return ok({ id: String(data.id) });
+  } catch (e) {
+    return dbe(e as { message?: string });
+  }
+}
+
+/** Create a building node under a site. */
+export async function createBuilding(
+  client: TypedSupabaseClient,
+  input: {
+    projectId: string;
+    siteId: string;
+    name: string;
+    code?: string | null;
+    buildingType?: string | null;
+    organizationId?: string;
+    orgId?: string;
+  },
+): Promise<Result<{ id: string }>> {
+  try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createSpatialNode(
+        input.projectId,
+        "building",
+        {
+          siteId: input.siteId,
+          name: input.name,
+          ...(input.code !== undefined ? { code: input.code } : {}),
+          ...(input.buildingType !== undefined ? { buildingType: input.buildingType } : {}),
+        },
+        input.orgId ?? input.organizationId,
+      );
+      if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create building" };
+      return ok({ id: res.data.id });
+    }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    const { data, error } = await client
+      .from("buildings")
+      .insert({
+        site_id: input.siteId,
+        organization_id: input.organizationId ?? input.orgId ?? "",
+        name: input.name,
+        code: input.code ?? null,
+        building_type: input.buildingType ?? null,
+      })
+      .select("id")
+      .single();
+    if (error) return dbe(error);
+    return ok({ id: String(data.id) });
+  } catch (e) {
+    return dbe(e as { message?: string });
+  }
+}
+
+/** Create a floor node under a building (`spatial_floors` table). */
+export async function createFloor(
+  client: TypedSupabaseClient,
+  input: {
+    projectId: string;
+    buildingId: string;
+    level: number;
+    name?: string | null;
+    organizationId?: string;
+    orgId?: string;
+  },
+): Promise<Result<{ id: string }>> {
+  try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createSpatialNode(
+        input.projectId,
+        "floor",
+        {
+          buildingId: input.buildingId,
+          level: input.level,
+          ...(input.name !== undefined ? { name: input.name } : {}),
+        },
+        input.orgId ?? input.organizationId,
+      );
+      if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create floor" };
+      return ok({ id: res.data.id });
+    }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    const { data, error } = await client
+      .from("spatial_floors")
+      .insert({
+        building_id: input.buildingId,
+        organization_id: input.organizationId ?? input.orgId ?? "",
+        level: input.level,
+        name: input.name ?? null,
+      })
+      .select("id")
+      .single();
+    if (error) return dbe(error);
+    return ok({ id: String(data.id) });
+  } catch (e) {
+    return dbe(e as { message?: string });
+  }
+}
+
+/** Create a zone node under a floor. */
+export async function createZone(
+  client: TypedSupabaseClient,
+  input: {
+    projectId: string;
+    floorId: string;
+    zoneName: string;
+    zoneType?: string;
+    organizationId?: string;
+    orgId?: string;
+  },
+): Promise<Result<{ id: string }>> {
+  try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createSpatialNode(
+        input.projectId,
+        "zone",
+        {
+          floorId: input.floorId,
+          zoneName: input.zoneName,
+          zoneType: input.zoneType ?? "general",
+        },
+        input.orgId ?? input.organizationId,
+      );
+      if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create zone" };
+      return ok({ id: res.data.id });
+    }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    const { data, error } = await client
+      .from("zones")
+      .insert({
+        floor_id: input.floorId,
+        organization_id: input.organizationId ?? input.orgId ?? "",
+        zone_name: input.zoneName,
+        zone_type: input.zoneType ?? "general",
+      })
+      .select("id")
+      .single();
+    if (error) return dbe(error);
+    return ok({ id: String(data.id) });
+  } catch (e) {
+    return dbe(e as { message?: string });
+  }
+}
+
+/** Create a room node under a zone. */
+export async function createRoom(
+  client: TypedSupabaseClient,
+  input: {
+    projectId: string;
+    zoneId: string;
+    roomName: string;
+    roomType?: string | null;
+    areaSqft?: number;
+    organizationId?: string;
+    orgId?: string;
+  },
+): Promise<Result<{ id: string }>> {
+  try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.createSpatialNode(
+        input.projectId,
+        "room",
+        {
+          zoneId: input.zoneId,
+          roomName: input.roomName,
+          ...(input.roomType !== undefined ? { roomType: input.roomType } : {}),
+          ...(input.areaSqft !== undefined ? { areaSqft: input.areaSqft } : {}),
+        },
+        input.orgId ?? input.organizationId,
+      );
+      if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to create room" };
+      return ok({ id: res.data.id });
+    }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    const { data, error } = await client
+      .from("rooms")
+      .insert({
+        zone_id: input.zoneId,
+        organization_id: input.organizationId ?? input.orgId ?? "",
+        room_name: input.roomName,
+        room_type: input.roomType ?? null,
+        area_sqft: input.areaSqft ?? 0,
+      })
+      .select("id")
+      .single();
+    if (error) return dbe(error);
+    return ok({ id: String(data.id) });
+  } catch (e) {
+    return dbe(e as { message?: string });
+  }
+}
+
+/** Delete a spatial node at the given hierarchy level. */
+export async function deleteSpatialNode(
+  client: TypedSupabaseClient,
+  projectId: string,
+  level: SpatialLevel,
+  nodeId: string,
+  orgId?: string,
+): Promise<Result<{ deleted: boolean }>> {
+  try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.deleteSpatialNode(projectId, level, nodeId, orgId);
+      if (!res.ok) return { ok: false, error: res.error || `Failed to delete ${level}` };
+      return ok({ deleted: Boolean(res.data?.deleted ?? true) });
+    }
+    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    const { error } = await client.from(LEVEL_TABLE[level]).delete().eq("id", nodeId);
+    if (error) return dbe(error);
+    return ok({ deleted: true });
   } catch (e) {
     return dbe(e as { message?: string });
   }

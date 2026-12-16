@@ -6,6 +6,7 @@
 
 import { versionedUpdateOutcome, type VersionedUpdateOptions } from "@/lib/versionedUpdate";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type MilestoneStatus = "pending" | "in_progress" | "completed";
 
@@ -27,6 +28,21 @@ const asStatus = (v: unknown): MilestoneStatus => (STATUSES.includes(v as Milest
 
 export async function listMilestones(client: TypedSupabaseClient, projectId: string): Promise<MQResult<Milestone[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.listMilestones(projectId);
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load milestones" };
+      const rows = ((cf.data.milestones ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        title: String(r.title ?? "Untitled"),
+        status: asStatus(r.status),
+        dueDate: r.due_date == null ? null : String(r.due_date),
+        completedDate: r.completed_date == null ? null : String(r.completed_date),
+        sortOrder: Number(r.sort_order ?? r.order_index ?? 0),
+        version: typeof r.version === "number" ? r.version : 1,
+      }));
+      return { ok: true, data: rows };
+    }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("milestones")
       .select("id, title, status, due_date, completed_date, sort_order, version")
@@ -54,6 +70,16 @@ export async function createMilestone(
   input: { projectId: string; title: string; dueDate?: string | null; sortOrder?: number },
 ): Promise<MQResult<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareApi.createMilestone(input.projectId, {
+        title: input.title,
+        dueDate: input.dueDate ?? undefined,
+        orderIndex: input.sortOrder,
+      });
+      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create milestone" };
+      return { ok: true, data: { id: String(cf.data.id) } };
+    }
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client
       .from("milestones")
       .insert({
@@ -75,9 +101,16 @@ export async function setMilestoneStatus(
   client: TypedSupabaseClient,
   id: string,
   status: MilestoneStatus,
-  opts?: VersionedUpdateOptions,
+  opts?: VersionedUpdateOptions & { projectId?: string },
 ): Promise<MQResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const result = await cloudflareApi.action<{ ok: true } | { conflict: true }>("site", "status", { table: "milestones", id, status, ...opts });
+      if (!result.ok) return result;
+      if ("conflict" in result.data) return versionedUpdateOutcome({ data: [], error: null }, opts?.expectedVersion);
+      return { ok: true, data: result.data };
+    }
+    if (!client) return { ok: false, error: "Backend not configured." };
     const patch = {
       status,
       completed_date: status === "completed" ? new Date().toISOString().slice(0, 10) : null,
@@ -101,8 +134,14 @@ export function nextStatus(s: MilestoneStatus): MilestoneStatus {
   return s === "pending" ? "in_progress" : s === "in_progress" ? "completed" : "pending";
 }
 
-export async function deleteMilestone(client: TypedSupabaseClient, id: string): Promise<MQResult<{ ok: true }>> {
+export async function deleteMilestone(
+  client: TypedSupabaseClient,
+  id: string,
+  projectId?: string,
+): Promise<MQResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "delete", { table: "milestones", id, projectId });
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { error } = await client.from("milestones").delete().eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

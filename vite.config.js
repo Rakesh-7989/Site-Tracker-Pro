@@ -47,9 +47,6 @@ export default defineConfig({
           // — split these into their own chunk so the dashboard cold path stays
           // small. Analytics charts are dependency-free SVG (no chart lib).
           if (normalized.includes("/src/features/views/")) return "views";
-          // DetailView satellites (MarkupModal, ClientShareView, etc.) —
-          // only loaded when a user enters project detail or clicks a share link.
-          if (normalized.includes("/src/features/detail/")) return "detail";
           // Heavy standalone modules — split off so they don't bloat the org settings chunk
           if (normalized.includes("/src/features/org/CrmView")) return "crm";
           if (normalized.includes("/src/features/org/ProcurementView")) return "procurement";
@@ -70,8 +67,6 @@ export default defineConfig({
             return "client-portal";
           if (normalized.includes("/src/features/org/UtilizationView")) return "utilization";
           if (normalized.includes("/src/features/org/HierarchyView")) return "hierarchy";
-          // Org Admin tier (Production Phase 1) — remaining panels only the org owner sees.
-          if (normalized.includes("/src/features/org/")) return "org";
           if (!normalized.includes("/node_modules/")) return undefined;
           if (
             normalized.includes("/node_modules/react/") ||

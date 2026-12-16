@@ -24,6 +24,8 @@ import type { MentionCandidate } from "@/app/queries/chatQueries";
 import { ChatStream } from "@/features/shared/ChatStream";
 import { listOrgMembers } from "@/app/queries/orgMemberQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { cn } from "@/lib/utils/cn";
 
 export function TeamChatView(): JSX.Element {
@@ -53,8 +55,8 @@ export function TeamChatView(): JSX.Element {
 
   const refreshUnread = useCallback(async () => {
     const client = await getClient();
-    if (!client) return;
-    const res = await fetchUnreadCounts(client);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await fetchUnreadCounts(client as TypedSupabaseClient);
     if (res.ok) setUnread(res.data);
   }, []);
 
@@ -80,12 +82,12 @@ export function TeamChatView(): JSX.Element {
   const reloadChannels = useCallback(async () => {
     if (!orgId || !session) { setLoading(false); return; }
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listChannels(client, orgId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listChannels(client as TypedSupabaseClient, orgId);
     if (!res.ok) { setError(res.error); setLoading(false); return; }
     setChannels(res.data);
     const dmIds = res.data.filter(c => c.kind === "dm").map(c => c.id);
-    const names = await listDmPartnerNames(client, dmIds, session.user.id);
+    const names = await listDmPartnerNames(client as TypedSupabaseClient, dmIds, session.user.id);
     if (names.ok) setDmNames(names.data);
     setLoading(false);
   }, [orgId, session]);
@@ -98,8 +100,8 @@ export function TeamChatView(): JSX.Element {
     let cancelled = false;
     void (async () => {
       const client = await getClient();
-      if (!client || cancelled) return;
-      const res = await listOrgMembers(client, orgId);
+      if ((!client && !isCloudflareBackendEnabled()) || cancelled) return;
+      const res = await listOrgMembers(client as TypedSupabaseClient, orgId);
       if (!cancelled && res.ok) {
         setMembers(res.data.filter(m => m.active).map(m => ({ profileId: m.profileId, name: m.name })));
       }
@@ -128,8 +130,8 @@ export function TeamChatView(): JSX.Element {
   const openProjectStream = async (projectId: string) => {
     setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); return; }
-    const res = await ensureProjectStream(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
+    const res = await ensureProjectStream(client as TypedSupabaseClient, projectId);
     if (!res.ok) { setError(res.error); return; }
     await reloadChannels();
     setActiveId(res.data.id);
@@ -139,8 +141,8 @@ export function TeamChatView(): JSX.Element {
     if (!orgId) return;
     setOpeningDm(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setOpeningDm(false); return; }
-    const res = await openDm(client, orgId, otherId);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setOpeningDm(false); return; }
+    const res = await openDm(client as TypedSupabaseClient, orgId, otherId);
     if (res.ok) {
       setShowDmPicker(false); setDmQuery("");
       await reloadChannels();
@@ -153,8 +155,8 @@ export function TeamChatView(): JSX.Element {
     if (!newName.trim() || !orgId) return;
     setBusy(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setBusy(false); return; }
-    const res = await createChannel(client, { orgId, name: newName.trim(), description: newDesc.trim() || undefined });
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(false); return; }
+    const res = await createChannel(client as TypedSupabaseClient, { orgId, name: newName.trim(), description: newDesc.trim() || undefined });
     if (res.ok) {
       setShowNew(false); setNewName(""); setNewDesc("");
       await reloadChannels();
@@ -165,15 +167,15 @@ export function TeamChatView(): JSX.Element {
 
   const archiveChannel = async (c: ChatChannel) => {
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); return; }
-    const res = await setChannelArchived(client, c.id, !c.isArchived);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
+    const res = await setChannelArchived(client as TypedSupabaseClient, c.id, !c.isArchived);
     if (res.ok) await reloadChannels(); else setError(res.error);
   };
 
   const removeChannel = async (c: ChatChannel) => {
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); return; }
-    const res = await deleteChannel(client, c.id);
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
+    const res = await deleteChannel(client as TypedSupabaseClient, c.id);
     if (res.ok) {
       if (activeId === c.id) setActiveId("");
       await reloadChannels();

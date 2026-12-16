@@ -2,6 +2,7 @@
 // Schema: scripts/supabase/03_rls_phase1.sql (audit_log_v2)
 
 import type { QueryResult } from "./queries";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export interface AuditLogRow {
   id: string;
@@ -36,16 +37,18 @@ export interface AuditLogFilters {
 }
 
 function mapRow(r: Record<string, unknown>): AuditLogRow {
+  const projectIdRaw = r.project_id ?? r.projectId;
+  const resourceIdRaw = r.resource_id ?? r.resourceId;
   return {
     id: String(r.id),
-    orgId: String(r.org_id ?? ""),
-    projectId: r.project_id == null ? null : String(r.project_id),
-    actorId: String(r.actor_id ?? ""),
-    actorName: String(r.actor_name ?? ""),
-    actorRole: String(r.actor_role ?? ""),
+    orgId: String(r.org_id ?? r.orgId ?? ""),
+    projectId: projectIdRaw == null ? null : String(projectIdRaw),
+    actorId: String(r.actor_id ?? r.actorId ?? ""),
+    actorName: String(r.actor_name ?? r.actorName ?? ""),
+    actorRole: String(r.actor_role ?? r.actorRole ?? ""),
     action: String(r.action ?? ""),
     resource: String(r.resource ?? ""),
-    resourceId: r.resource_id == null ? null : String(r.resource_id),
+    resourceId: resourceIdRaw == null ? null : String(resourceIdRaw),
     message: r.message == null ? null : String(r.message),
     ts: String(r.ts ?? ""),
   };
@@ -54,6 +57,28 @@ function mapRow(r: Record<string, unknown>): AuditLogRow {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listAuditLog(client: any, orgId: string | undefined, filters: AuditLogFilters = {}): Promise<QueryResult<AuditLogRow[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const limit = filters.limit ?? 200;
+      const res = await cloudflareApi.listAuditLogs(limit, orgId);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load audit logs" };
+      let rows = ((res.data?.logs ?? []) as Array<Record<string, unknown>>).map(mapRow);
+      if (filters.actorId) rows = rows.filter((r) => r.actorId === filters.actorId);
+      if (filters.action) rows = rows.filter((r) => r.action === filters.action);
+      if (filters.resource) rows = rows.filter((r) => r.resource === filters.resource);
+      if (filters.q) {
+        const q = filters.q.toLowerCase();
+        rows = rows.filter(
+          (r) =>
+            r.actorName.toLowerCase().includes(q) ||
+            (r.message ?? "").toLowerCase().includes(q) ||
+            (r.resourceId ?? "").toLowerCase().includes(q),
+        );
+      }
+      if (filters.from) rows = rows.filter((r) => r.ts >= filters.from!);
+      if (filters.to) rows = rows.filter((r) => r.ts <= filters.to!);
+      if (filters.offset) rows = rows.slice(filters.offset);
+      return { ok: true, data: rows.slice(0, limit) };
+    }
     let query = client
       .from("audit_log_v2")
       .select("id, org_id, project_id, actor_id, actor_name, actor_role, action, resource, resource_id, message, ts")
@@ -85,6 +110,20 @@ export async function listAuditLog(client: any, orgId: string | undefined, filte
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function getAuditActors(client: any, orgId: string): Promise<QueryResult<{ id: string; name: string }[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listAuditLogs(200, orgId);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load audit actors" };
+      const rows = ((res.data?.logs ?? []) as Array<Record<string, unknown>>).map(mapRow);
+      const seen = new Set<string>();
+      const actors: { id: string; name: string }[] = [];
+      for (const r of rows) {
+        if (!r.actorId || seen.has(r.actorId)) continue;
+        seen.add(r.actorId);
+        actors.push({ id: r.actorId, name: r.actorName });
+      }
+      actors.sort((a, b) => a.name.localeCompare(b.name));
+      return { ok: true, data: actors };
+    }
     const { data, error } = await client
       .from("audit_log_v2")
       .select("actor_id, actor_name")
@@ -110,6 +149,25 @@ export async function getAuditActors(client: any, orgId: string): Promise<QueryR
 export async function getAuditStats(client: any, orgId: string, days = 7): Promise<QueryResult<AuditStats>> {
   try {
     const since = new Date(Date.now() - days * 86400000).toISOString();
+
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listAuditLogs(500, orgId);
+      if (!res.ok) return { ok: false, error: res.error || "Failed to load audit stats" };
+      const rows = ((res.data?.logs ?? []) as Array<Record<string, unknown>>).map(mapRow);
+      const recentRows = rows.filter((r) => r.ts >= since);
+      const byAction: Record<string, number> = {};
+      for (const r of recentRows) {
+        byAction[r.action] = (byAction[r.action] || 0) + 1;
+      }
+      return {
+        ok: true,
+        data: {
+          total: rows.length,
+          recent: recentRows.length,
+          byAction,
+        },
+      };
+    }
 
     const { data: totalData, error: totalErr } = await client
       .from("audit_log_v2")

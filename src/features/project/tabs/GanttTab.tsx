@@ -7,6 +7,8 @@ import { listMilestones, type Milestone, type MilestoneStatus } from "@/app/quer
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 const BAR: Record<MilestoneStatus, { w: string; cls: string; label: string }> = {
   completed: { w: "100%", cls: "bg-success", label: "Completed" },
   in_progress: { w: "55%", cls: "bg-accent", label: "In progress" },
@@ -19,8 +21,8 @@ export function GanttTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listMilestones(client, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listMilestones(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
 

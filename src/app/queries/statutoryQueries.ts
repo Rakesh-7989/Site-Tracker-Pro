@@ -7,6 +7,7 @@
 
 import { workflowNextMap } from "../engines/workflowEngine";
 import { STATUTORY_WORKFLOW } from "../engines/workflowDefinitions";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const ok = <T>(d: T): Result<T> => ({ ok: true, data: d });
@@ -54,6 +55,25 @@ export function isExpiring(validUntil: string | null, today: string, days = 30):
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listStatutoryApprovals(client: any, projectId: string): Promise<Result<StatutoryApproval[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.listStatutoryApprovals(projectId);
+      if (!res.ok) return er(res.error ?? "Failed to load statutory approvals");
+      return ok(((res.data?.approvals ?? []) as Array<Record<string, unknown>>).map(r => ({
+        id: String(r.id),
+        kind: asKind(r.kind),
+        title: String(r.title ?? ""),
+        authority: r.authority == null ? null : String(r.authority),
+        refNo: r.ref_no == null ? null : String(r.ref_no),
+        appliedAt: r.applied_at == null ? null : String(r.applied_at),
+        status: asStatus(r.status),
+        decisionAt: r.decision_at == null ? null : String(r.decision_at),
+        validUntil: r.valid_until == null ? null : String(r.valid_until),
+        cost: Number(r.cost ?? 0),
+        notes: r.notes == null ? null : String(r.notes),
+        createdAt: String(r.created_at ?? ""),
+      })));
+    }
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("statutory_approvals")
       .select("id, kind, title, authority, ref_no, applied_at, status, decision_at, valid_until, cost, notes, created_at")
@@ -93,6 +113,8 @@ export async function upsertStatutoryApproval(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("site", "saveStatutory", input);
+    if (!client) return { ok: false, error: "Backend not configured." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,
       kind: input.kind ?? "other",
@@ -120,6 +142,8 @@ export async function upsertStatutoryApproval(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setStatutoryStatus(client: any, id: string, status: StatutoryStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "status", { table: "statutory_approvals", id, status });
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { error } = await client.from("statutory_approvals").update({ status }).eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -129,6 +153,8 @@ export async function setStatutoryStatus(client: any, id: string, status: Statut
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteStatutoryApproval(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "delete", { table: "statutory_approvals", id });
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { error } = await client.from("statutory_approvals").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });

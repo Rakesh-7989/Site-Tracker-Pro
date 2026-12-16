@@ -1,3 +1,4 @@
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 // SiteTrack Pro — payment receipts + reconciliation (#30). Invoices & RA bills
 // can be partially paid; receipts are recorded per target and reconcile the
 // outstanding balance (net receivable/payable minus received).
@@ -44,6 +45,8 @@ type Client = any;
  
 export async function listReceipts(client: Client, projectId: string, targetType: ReceiptTarget, targetId: string): Promise<PayResult<Receipt[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<Receipt[]>("finance", "listReceipts", { projectId, targetType, targetId });
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("payments")
       .select("id, project_id, target_type, target_id, amount, method, received_on, reference, notes, received_by(name)")
       .eq("project_id", projectId)
@@ -72,6 +75,8 @@ export async function listReceipts(client: Client, projectId: string, targetType
  
 export async function addReceipt(client: Client, input: ReceiptInput): Promise<PayResult<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("finance", "addReceipt", input);
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const payload: Record<string, unknown> = {
       project_id: input.projectId,
       target_type: input.targetType,
@@ -91,6 +96,8 @@ export async function addReceipt(client: Client, input: ReceiptInput): Promise<P
  
 export async function deleteReceipt(client: Client, receiptId: string): Promise<PayResult<null>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<null>("finance", "deleteReceipt", { receiptId });
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("payments").delete().eq("id", receiptId);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: null };
@@ -132,6 +139,8 @@ export interface PaymentTimelineEvent {
 /** Fetch chronological payment timeline for an invoice or RA bill. */
 export async function listPaymentTimeline(client: Client, projectId: string, targetType: ReceiptTarget, targetId: string): Promise<PayResult<PaymentTimelineEvent[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<PaymentTimelineEvent[]>("finance", "listPaymentTimeline", { projectId, targetType, targetId });
+    if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("payment_events")
       .select("id, kind, description, amount, method, reference, old_status, new_status, created_at, created_by(name)")
       .eq("project_id", projectId)

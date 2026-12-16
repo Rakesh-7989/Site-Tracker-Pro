@@ -1,3 +1,4 @@
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 // SiteTrack Pro — consultancy billing engine (v4 C2).
 // DB: invoices (migration 142 source/period tags) + time_entries + retainers.
 // Hourly invoices are generated server-side by the security-definer RPCs
@@ -99,6 +100,8 @@ export interface OrgInvoiceRow extends Invoice {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgInvoices(client: any, projectIds: readonly string[]): Promise<Result<OrgInvoiceRow[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<OrgInvoiceRow[]>("finance", "listOrgInvoices", { projectIds });
+    if (!client) return { ok: true, data: [] };
     if (projectIds.length === 0) return ok([]);
     const { data, error } = await client
       .from("invoices")
@@ -129,6 +132,8 @@ export async function listOrgInvoices(client: any, projectIds: readonly string[]
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgRetainers(client: any, projectIds: readonly string[]): Promise<Result<Retainer[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<Retainer[]>("finance", "listOrgRetainers", { projectIds });
+    if (!client) return { ok: true, data: [] };
     if (projectIds.length === 0) return ok([]);
     const { data, error } = await client
       .from("retainers")
@@ -157,6 +162,8 @@ export async function generateHourlyInvoice(client: any, input: {
   projectId: string; periodFrom: string; periodTo: string;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("finance", "generateHourlyInvoice", input);
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.rpc("generate_hourly_invoice", {
       p_project_id: input.projectId, p_from: input.periodFrom, p_to: input.periodTo,
     });
@@ -171,6 +178,8 @@ export async function generateRetainerInvoice(client: any, input: {
   retainerId: string; periodFrom: string; periodTo: string;
 }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("finance", "generateRetainerInvoice", input);
+    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.rpc("generate_retainer_invoice", {
       p_retainer_id: input.retainerId, p_from: input.periodFrom, p_to: input.periodTo,
     });

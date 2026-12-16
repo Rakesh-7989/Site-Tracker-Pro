@@ -9,6 +9,8 @@ import { DataTable, type Column } from "@/components/ui/DataTable";
 import { fmtRupees } from "@/app/queries/financeQueries";
 import { listVendorPerformance, recomputeAllVendorPerformance, vendorPerformanceTier, type VendorPerformance } from "@/app/queries/advancedProcurementQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 import { useAction } from "@/hooks/useAction";
 
 export function VendorScorecardView(): JSX.Element {
@@ -23,8 +25,8 @@ export function VendorScorecardView(): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listVendorPerformance(client, ctx.orgId ?? "");
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listVendorPerformance(client as unknown as TypedSupabaseClient, ctx.orgId ?? "");
     if (res.ok) setVendors(res.data); else setError(res.error);
     setLoading(false);
   }, [ctx.orgId]);

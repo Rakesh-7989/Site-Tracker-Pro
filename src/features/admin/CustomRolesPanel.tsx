@@ -1,5 +1,6 @@
 ﻿// SiteTrack Pro — Custom Roles panel (superadmin, migration 70).
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 //
 // Shown inside RoleManager when a specific org is selected. Lets the founder
 // create org-specific roles ("Site Lead", "Billing Head"), pick their feature
@@ -47,7 +48,7 @@ export function CustomRolesPanel({ orgId, createdBy, hidePlatformCaps = false }:
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
     const res = await listOrgRoles(client, orgId);
     if (res.ok) setRoles(res.data); else setError(res.error);
     setLoading(false);
@@ -74,7 +75,7 @@ export function CustomRolesPanel({ orgId, createdBy, hidePlatformCaps = false }:
     if (!draft || !draft.label.trim()) { setError("Role name is required."); return; }
     setSaving(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setSaving(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setSaving(false); return; }
     const caps = [...draft.caps];
     let res;
     if (draft.id === null) {
@@ -94,7 +95,7 @@ export function CustomRolesPanel({ orgId, createdBy, hidePlatformCaps = false }:
   const remove = async (r: OrgCustomRole) => {
     setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); return; }
     const res = await deleteOrgRole(client, r.id);
     if (!res.ok) { setError(res.error); return; }
     await reload();

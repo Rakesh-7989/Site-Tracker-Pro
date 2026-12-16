@@ -12,6 +12,8 @@ import { listEstimates, createEstimate, setEstimateStatus, deleteEstimate, estim
 
  
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 
 const NEXT: Record<EstimateStatus, EstimateStatus> = { draft: "submitted", submitted: "approved", approved: "superseded", superseded: "draft", rejected: "draft" };
@@ -39,8 +41,8 @@ export function EstimateTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const [est, boq] = await Promise.all([listEstimates(client, projectId), listBoq(client, projectId)]);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const [est, boq] = await Promise.all([listEstimates(client as TypedSupabaseClient, projectId), listBoq(client as TypedSupabaseClient, projectId)]);
     if (est.ok) setRows(est.data); else setError(est.error);
     if (boq.ok) { setBoqTotal(boq.data.reduce((s, it) => s + (it.amount ?? 0), 0)); setBoqLoading(false); } else setError(boq.error);
     setLoading(false);

@@ -13,6 +13,8 @@ import { listAttendance, type AttendanceRow } from "@/app/queries/attendanceQuer
 import { attendanceTally, wageSlip, SHIFT_BASE_HOURS, OVER_TIME_MULTIPLIER } from "@/app/queries/shiftQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { useAction } from "@/hooks/useAction";
 export function LabourTab({ projectId }: { projectId: string }): JSX.Element {
   const { activeOrg } = useOrgSwitcher();
@@ -28,22 +30,22 @@ export function LabourTab({ projectId }: { projectId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listLabour(client, projectId); if (res.ok) setRows(res.data); else setError(res.error);
-    const at = await listAttendance(client, projectId); if (at.ok) setAttendance(at.data);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listLabour(client as TypedSupabaseClient, projectId); if (res.ok) setRows(res.data); else setError(res.error);
+    const at = await listAttendance(client as TypedSupabaseClient, projectId); if (at.ok) setAttendance(at.data);
     setLoading(false);
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
   const reloadMetrics = useCallback(async () => {
-    const client = await getClient(); if (!client) return;
-    const res = await listLabourMetrics(client, projectId);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await listLabourMetrics(client as TypedSupabaseClient, projectId);
     if (res.ok) setMetrics(res.data); else setMetricsError(res.error);
   }, [projectId]);
   useEffect(() => { void reloadMetrics(); }, [reloadMetrics]);
   const recomputeMetrics = async () => {
     setMetricsBusy(true); setMetricsError(null);
-    const client = await getClient(); if (client) {
-      const res = await computeLabourMetrics(client, projectId);
+    const client = await getClient(); if (client || isCloudflareBackendEnabled()) {
+      const res = await computeLabourMetrics(client as TypedSupabaseClient, projectId);
       if (res.ok) setMetrics(res.data); else setMetricsError(res.error);
     }
     setMetricsBusy(false);

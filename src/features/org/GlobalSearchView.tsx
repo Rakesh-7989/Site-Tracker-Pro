@@ -8,6 +8,8 @@ import type { IconName } from "@/components/ui/icons";
 import { globalSearch, hitUrl, type SearchHit, type SearchKind } from "@/app/queries/searchQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 const KIND_META: Record<SearchKind, { label: string; icon: IconName; tone: "info" | "neutral" | "warning" | "success" }> = {
   project: { label: "Project", icon: "folder", tone: "info" },
   vendor: { label: "Vendor", icon: "truck", tone: "neutral" },
@@ -32,8 +34,8 @@ export function GlobalSearchView(): JSX.Element {
     timer.current = setTimeout(async () => {
       setLoading(true); setError(null);
       const client = await getClient();
-      if (!client) { setError("Backend not configured."); setLoading(false); return; }
-      const res = await globalSearch(client, term);
+      if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+      const res = await globalSearch(client as TypedSupabaseClient, term);
       if (res.ok) setHits(res.data); else setError(res.error);
       setSearched(true); setLoading(false);
     }, 300);

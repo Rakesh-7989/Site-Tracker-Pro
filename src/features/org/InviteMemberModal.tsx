@@ -3,6 +3,8 @@ import { useT } from "@/i18n/I18nProvider";
 import { Button, Input, Select, FormField, Modal, Alert, Spinner } from "@/components/ui";
 import { lookupUserForInvite, inviteExistingOrgMember, inviteNewOrgMember, type InviteCandidate } from "@/app/queries/orgMemberQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import type { IdentityRole } from "@/auth";
 import { QuotaGate } from "@/auth/QuotaGate";
 
@@ -30,8 +32,8 @@ export function InviteMemberModal({ open, onClose, orgId, orgName, onInvited }: 
     setLoading(true);
     setError(null);
     const client = await getClient();
-    if (!client) { setError(t("auth.invite.backendError")); setLoading(false); return; }
-    const res = await lookupUserForInvite(client, email.trim());
+    if (!client && !isCloudflareBackendEnabled()) { setError(t("auth.invite.backendError")); setLoading(false); return; }
+    const res = await lookupUserForInvite(client as TypedSupabaseClient, email.trim());
     if (res.ok) {
       if (res.data) {
         setCandidate(res.data);
@@ -55,19 +57,19 @@ export function InviteMemberModal({ open, onClose, orgId, orgName, onInvited }: 
     }
     if (!name.trim()) return;
     const client = await getClient();
-    if (!client) { setError(t("auth.invite.backendError")); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError(t("auth.invite.backendError")); return; }
     setLoading(true);
     setError(null);
     let res;
     if (candidate) {
-      res = await inviteExistingOrgMember(client, {
+      res = await inviteExistingOrgMember(client as TypedSupabaseClient, {
         orgId,
         profileId: candidate.profileId,
         role,
-        invitedBy: (await client.auth.getUser()).data.user?.id ?? "",
+        invitedBy: client ? (await client.auth.getUser()).data.user?.id ?? "" : "",
       });
     } else {
-      res = await inviteNewOrgMember(client, {
+      res = await inviteNewOrgMember(client as TypedSupabaseClient, {
         orgId,
         email: email.trim(),
         name: name.trim() || undefined,

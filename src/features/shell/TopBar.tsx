@@ -11,6 +11,7 @@ import { GlobalSearch } from "./GlobalSearch";
 import { TrialBanner } from "./TrialBanner";
 import { useConnectionStatus } from "@/lib/platform/useConnectionStatus";
 import { useOrgBranding } from "./useOrgBranding";
+import { signOut } from "../../lib/supabase/supabase";
 
 export function TopBar({ onMenuToggle }: { onMenuToggle: () => void }): JSX.Element {
   const { session } = useAuth();
@@ -22,9 +23,7 @@ export function TopBar({ onMenuToggle }: { onMenuToggle: () => void }): JSX.Elem
 
   const onSignOut = async () => {
     try {
-      const mod = await import("../../lib/supabase/supabase");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (mod as any).signOut();
+      await signOut();
     } finally {
       window.location.href = "/?shell=v3";
     }

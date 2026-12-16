@@ -4,6 +4,8 @@ import { Button, Spinner, Alert } from "@/components/ui/atoms";
 import { Select } from "@/components/ui/forms";
 import { ROLE_LABEL, type IdentityRole } from "@/auth";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import {
   listAvailableOrgMembers,
   addProjectMember,
@@ -42,8 +44,8 @@ export function AddProjectMemberModal({
     setSelectedId("");
     void (async () => {
       const client = await getClient();
-      if (!client) { setError("Backend not configured."); setLoading(false); return; }
-      const res = await listAvailableOrgMembers(client, orgId, currentMemberIds);
+      if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+      const res = await listAvailableOrgMembers(client as TypedSupabaseClient, orgId, currentMemberIds);
       if (res.ok) setMembers(res.data);
       else setError(res.error);
       setLoading(false);
@@ -56,9 +58,9 @@ export function AddProjectMemberModal({
     setError(null);
     setNotice(null);
     const client = await getClient();
-    if (!client) { setError("Backend not configured."); setBusy(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setBusy(false); return; }
     const member = members.find(m => m.profileId === selectedId);
-    const res = await addProjectMember(client, projectId, selectedId, member?.identityRole ?? "client");
+    const res = await addProjectMember(client as TypedSupabaseClient, projectId, selectedId, member?.identityRole ?? "client");
     setBusy(false);
     if (!res.ok) { setError(res.error); return; }
     setNotice(`Added ${member?.name ?? "member"} to the project.`);

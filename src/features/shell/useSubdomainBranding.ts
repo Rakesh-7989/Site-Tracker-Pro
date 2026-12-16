@@ -1,3 +1,4 @@
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 // SiteTrack Pro — B6 white-label subdomains (P-G4).
 // Pre-auth hook: when the app is served on a white-label subdomain, resolve the
 // org (anon-safe RPC) and apply its accent CSS vars + dynamic page title to the
@@ -38,7 +39,7 @@ export function useSubdomainBranding(baseHost?: string): SubdomainBrandingState 
     setState({ subdomain: parsed.subdomain, org: null, loading: true });
     (async () => {
       const client = await getClient();
-      if (!client || cancelled) {
+      if ((!client && !isCloudflareBackendEnabled()) || cancelled) {
         if (!cancelled) setState(s => ({ ...s, loading: false }));
         return;
       }

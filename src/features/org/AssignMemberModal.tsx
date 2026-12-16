@@ -16,6 +16,8 @@ import {
   type InviteCandidate,
 } from "@/app/queries/orgMemberQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export interface AssignMemberModalProps {
   open: boolean;
@@ -63,12 +65,12 @@ export function AssignMemberModal({
     setError(null);
     setCandidate(undefined);
     const client = await getClient();
-    if (!client) {
+    if (!client && !isCloudflareBackendEnabled()) {
       setError("Backend not configured.");
       setSearching(false);
       return;
     }
-    const res = await lookupUserForInvite(client, email.trim());
+    const res = await lookupUserForInvite(client as TypedSupabaseClient, email.trim());
     if (res.ok) setCandidate(res.data);
     else setError(res.error);
     setSearching(false);
@@ -84,23 +86,26 @@ export function AssignMemberModal({
     setError(null);
     setNotice(null);
     const client = await getClient();
-    if (!client) {
+    if (!client && !isCloudflareBackendEnabled()) {
       setError("Backend not configured.");
       setBusy(false);
       return;
     }
 
-    const idResult = await setIdentityRole(client, candidate.profileId, identityRole);
-    if (!idResult.ok) {
-      setError(idResult.error);
-      setBusy(false);
-      return;
+    // D1 stores the identity role on the membership, so assign in a single scoped write.
+    if (!isCloudflareBackendEnabled()) {
+      const idResult = await setIdentityRole(client as TypedSupabaseClient, candidate.profileId, identityRole);
+      if (!idResult.ok) {
+        setError(idResult.error);
+        setBusy(false);
+        return;
+      }
     }
 
-    const orgResult = await addOrgMember(client, {
+    const orgResult = await addOrgMember(client as TypedSupabaseClient, {
       orgId,
       profileId: candidate.profileId,
-      role: orgTierForIdentityRole(identityRole as IdentityRole),
+      role: isCloudflareBackendEnabled() ? identityRole : orgTierForIdentityRole(identityRole as IdentityRole),
     });
     if (!orgResult.ok) {
       setError(orgResult.error);
@@ -124,13 +129,13 @@ export function AssignMemberModal({
     setError(null);
     setNotice(null);
     const client = await getClient();
-    if (!client) {
+    if (!client && !isCloudflareBackendEnabled()) {
       setError("Backend not configured.");
       setBusy(false);
       return;
     }
 
-    const res = await inviteNewOrgMember(client, {
+    const res = await inviteNewOrgMember(client as TypedSupabaseClient, {
       orgId,
       email: email.trim(),
       name: inviteName.trim() || undefined,

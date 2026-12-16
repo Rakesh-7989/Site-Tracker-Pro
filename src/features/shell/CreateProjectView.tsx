@@ -11,6 +11,9 @@ import { createProject } from "@/app/queries/queries";
 import { Card, Button, Icon } from "@/components/ui/atoms";
 import { Select } from "@/components/ui/forms";
 import { QuotaGate } from "@/auth/QuotaGate";
+import { getSupabaseClient } from "../../lib/supabase/supabase";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 const TYPE_LABEL: Record<ProjectType, string> = {
   construction: "Construction",
@@ -70,11 +73,9 @@ export function CreateProjectView(): JSX.Element {
     }
     if (startDate && endDate && endDate < startDate) { setError("Expected end date cannot be before start date."); return; }
     setBusy(true); setError(null);
-    const mod = await import("../../lib/supabase/supabase");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = await (mod as any).getSupabaseClient();
-    if (!client) { setBusy(false); setError("Backend not configured."); return; }
-    const res = await createProject(client, {
+    const client = await getSupabaseClient();
+    if (!client && !isCloudflareBackendEnabled()) { setBusy(false); setError("Backend not configured."); return; }
+    const res = await createProject(client as TypedSupabaseClient, {
       orgId: activeOrg.orgId,
       name: name.trim(),
       type,

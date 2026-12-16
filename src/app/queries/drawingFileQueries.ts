@@ -105,6 +105,21 @@ export interface DrawingFileRef {
 /** List files inside a drawing's folder. */
 export async function listDrawingFiles(client: any, projectId: string, drawingId: string): Promise<Result<DrawingFileRef[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const cf = await cloudflareStorage.listFiles({
+        projectId,
+        folder: drawingFolder(projectId, drawingId),
+      });
+      if (!cf.ok) return { ok: false, error: cf.error || "Failed to list files" };
+      const refs: DrawingFileRef[] = (cf.files ?? [])
+        .map(f => ({
+          name: f.name,
+          size: Number(f.size ?? 0),
+          updatedAt: f.uploadedAt ?? null,
+        }))
+        .filter(f => f.name && !f.name.startsWith("."));
+      return ok(refs);
+    }
     const { data, error } = await client
       .storage
       .from(DRAWING_BUCKET)
@@ -134,7 +149,7 @@ export async function uploadDrawingFile(
     const path = drawingObjectPath(projectId, drawingId, fileName);
     if (isCloudflareBackendEnabled()) {
       const blob = typeof Blob !== "undefined" && file instanceof Blob ? file : new Blob([file]);
-      const cf = await cloudflareStorage.upload(blob, drawingFolder(projectId, drawingId), safeName);
+      const cf = await cloudflareStorage.upload(blob, drawingFolder(projectId, drawingId), safeName, { projectId });
       if (!cf.ok) return { ok: false, error: cf.error || "Upload failed" };
       return ok({ path: cf.key ?? path });
     }
@@ -150,6 +165,13 @@ export async function uploadDrawingFile(
 /** Delete one or many drawing files by storage path(s). */
 export async function deleteDrawingFiles(client: any, paths: string[]): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      for (const path of paths) {
+        const cf = await cloudflareStorage.deleteFile(path);
+        if (!cf.ok) return { ok: false, error: cf.error || "Failed to delete file" };
+      }
+      return ok({ ok: true });
+    }
     const { error } = await client.storage.from(DRAWING_BUCKET).remove(paths);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -160,7 +182,8 @@ export async function deleteDrawingFiles(client: any, paths: string[]): Promise<
 export async function drawingFileUrl(client: any, path: string, expiresIn = 300): Promise<Result<string>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      return ok(cloudflareStorage.getFileUrl(path));
+      const signed = await cloudflareStorage.getSignedFileUrl(path);
+      return ok(signed ?? cloudflareStorage.getFileUrl(path));
     }
     const { data, error } = await client
       .storage.from(DRAWING_BUCKET).createSignedUrl(path, expiresIn);

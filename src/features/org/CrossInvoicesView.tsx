@@ -14,6 +14,8 @@ import {
   crossInvoiceRollup,
   type CrossInvoice } from "@/app/queries/crossInvoiceQueries";
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 
 const STATUS_TONE: Record<string, "neutral" | "info" | "success" | "warning" | "danger"> = {
   draft: "neutral", sent: "info", paid: "success", overdue: "danger", cancelled: "neutral" };
@@ -70,8 +72,8 @@ export function CrossInvoicesView(): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await listOrgInvoicesWithPayments(client, activeOrg!.orgId, memberProjectScope(session));
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await listOrgInvoicesWithPayments(client as TypedSupabaseClient, activeOrg!.orgId, memberProjectScope(session));
     if (res.ok) setInvoices(res.data); else setError(res.error);
     setLoading(false);
   }, [activeOrg, session]);

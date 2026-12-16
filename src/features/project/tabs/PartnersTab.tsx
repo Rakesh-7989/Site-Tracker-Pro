@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useCan } from "@/auth";
 import { useT } from "@/i18n/I18nProvider";
-import { getTypedClient } from "@/lib/supabase/db";
+import { getTypedClient, type TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import {
   listProjectPartners,
   invitePartnerOrg,
@@ -44,8 +45,8 @@ export function PartnersTab({ projectId }: { projectId: string }): JSX.Element {
     setLoading(true); setError(null);
     try {
       const client = await getTypedClient();
-      if (!client) { setError(t("partner.backendError")); setPartners([]); return; }
-      setPartners(await listProjectPartners(client, projectId));
+      if (!client && !isCloudflareBackendEnabled()) { setError(t("partner.backendError")); setPartners([]); return; }
+      setPartners(await listProjectPartners(client as TypedSupabaseClient, projectId));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -59,8 +60,8 @@ export function PartnersTab({ projectId }: { projectId: string }): JSX.Element {
     setBusyState();
     try {
       const client = await getTypedClient();
-      if (!client) { setError(t("partner.backendError")); return; }
-      const res = await invitePartnerOrg(client, { projectId, scope });
+      if (!client && !isCloudflareBackendEnabled()) { setError(t("partner.backendError")); return; }
+      const res = await invitePartnerOrg(client as TypedSupabaseClient, { projectId, scope });
       if (!res.ok) { setError(res.error); return; }
       setFreshCode(res.partner.inviteCode);
       setCopied(false);
@@ -94,8 +95,8 @@ export function PartnersTab({ projectId }: { projectId: string }): JSX.Element {
           disabled={!canManage}
           onChange={async e => {
             const client = await getTypedClient();
-            if (!client) return;
-            const r = await setPartnerScope(client, p.id, e.target.value as PartnerScope);
+            if (!client && !isCloudflareBackendEnabled()) return;
+            const r = await setPartnerScope(client as TypedSupabaseClient, p.id, e.target.value as PartnerScope);
             if (!r.ok) setError(r.error ?? t("partner.scopeChangeFailed"));
             else void reload();
           }}
@@ -123,8 +124,8 @@ export function PartnersTab({ projectId }: { projectId: string }): JSX.Element {
                 const label = p.orgName ?? "this pending invite";
                 if (!window.confirm(t("partner.revokeConfirm", { label }))) return;
                 const client = await getTypedClient();
-                if (!client) return;
-                const r = await revokePartnerOrg(client, p.id);
+                if (!client && !isCloudflareBackendEnabled()) return;
+                const r = await revokePartnerOrg(client as TypedSupabaseClient, p.id);
                 if (!r.ok) setError(r.error ?? t("partner.revokeFailed"));
                 else void reload();
               }}

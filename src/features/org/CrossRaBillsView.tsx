@@ -19,6 +19,8 @@ import { fmtRupees } from "@/app/queries/financeQueries";
 import { getOrgRaBills, crossRaRollup, type CrossRaBill, type CrossRaTotals } from "@/app/queries/crossRaQueries";
 
 import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
 
 const FILTERS = [
   { value: "all", label: "All" },
@@ -47,8 +49,8 @@ function Inner({ orgId }: { orgId: string }): JSX.Element {
 
   const reload = useCallback(async () => {
     setLoading(true); setError(null);
-    const client = await getClient(); if (!client) { setError("Backend not configured."); setLoading(false); return; }
-    const res = await getOrgRaBills(client, orgId, memberProjectScope(session)); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
+    const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) { setError("Backend not configured."); setLoading(false); return; }
+    const res = await getOrgRaBills(client as TypedSupabaseClient, orgId, memberProjectScope(session)); if (res.ok) setRows(res.data); else setError(res.error); setLoading(false);
   }, [orgId, session]);
   useEffect(() => { void reload(); }, [reload]);
 

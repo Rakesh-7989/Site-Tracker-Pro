@@ -67,11 +67,12 @@
     "test:rls:intel": "node scripts/tests/test-intelligence-signals.mjs",
     "test:rls:teams": "node scripts/tests/test-team-channels-rls.mjs",
     "test:ux": "npx playwright test --config playwright.ux.config.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p workers/api/tsconfig.json",
     "analyze": "ANALYZE=true vite build",
     "test": "npm run lint && npm run typecheck && npm run build && npm run smoke && npm run test:unit",
     "db:types": "node scripts/db/generate-db-types.mjs",
-    "test:rls:partners": "node scripts/tests/test-partner-collab-rls.mjs"
+    "test:rls:partners": "node scripts/tests/test-partner-collab-rls.mjs",
+    "cf:verify-d1": "node scripts/cloudflare/verify-d1-schema.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
