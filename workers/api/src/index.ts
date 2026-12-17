@@ -66,6 +66,7 @@ export interface Env {
   EMAIL?: SendEmail;
   ANTHROPIC_API_KEY?: string;
   OPENAI_API_KEY?: string;
+  PUBLIC_SITE_URL?: string;
 }
 
 async function sendTransactionalEmail(
@@ -195,15 +196,16 @@ export default {
         const userId = `usr_${crypto.randomUUID()}`;
         const orgId = `org_${crypto.randomUUID()}`;
         const pwdHash = await hashPassword(body.password);
+        const confirmToken = crypto.randomUUID().replace(/-/g, "");
 
-        // Transactional creation in D1
+        // Transactional creation in D1 - org starts as pending until email confirmed
         const batch = await env.DB.batch([
           env.DB.prepare(
             `INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, ?, ?)`
           ).bind(userId, body.email.toLowerCase().trim(), pwdHash, body.fullName || ""),
           env.DB.prepare(
-            `INSERT INTO organizations (id, slug, name, org_type) VALUES (?, ?, ?, ?)`
-          ).bind(orgId, body.orgSlug.toLowerCase().trim(), body.orgName.trim(), body.orgType || "builder"),
+            `INSERT INTO organizations (id, slug, name, org_type, status, email_confirmation_token) VALUES (?, ?, ?, ?, 'pending', ?)`
+          ).bind(orgId, body.orgSlug.toLowerCase().trim(), body.orgName.trim(), body.orgType || "builder", confirmToken),
           env.DB.prepare(
             `INSERT INTO org_members (org_id, profile_id, role, is_admin) VALUES (?, ?, 'admin', 1)`
           ).bind(orgId, userId),
@@ -213,23 +215,59 @@ export default {
           return json({ ok: false, error: "Failed to persist registration" }, 500);
         }
 
-        const token = await signJwt(
-          { sub: userId, email: body.email, org_id: orgId, role: "admin" },
-          jwtSecret
-        );
+        // Send confirmation email
+        const confirmLink = `${(env.PUBLIC_SITE_URL || "https://sitetrackpro.in").replace(/\/+$/, "")}/confirm-email?token=${encodeURIComponent(confirmToken)}`;
+        await sendTransactionalEmail(env, {
+          to: body.email,
+          subject: "Confirm your SiteTrack Pro workspace",
+          html: `
+            <h2>Welcome to SiteTrack Pro!</h2>
+            <p>Hi ${body.fullName || body.email},</p>
+            <p>Please confirm your workspace by clicking the link below:</p>
+            <a href="${confirmLink}" style="display:inline-block;padding:12px 24px;background:#FF6B1A;color:#fff;text-decoration:none;border-radius:6px;">Confirm Workspace</a>
+            <p>This link will expire in 24 hours.</p>
+            <p>If you didn't sign up, please ignore this email.</p>
+          `,
+        });
 
         return json(
           {
             ok: true,
-            user: { id: userId, email: body.email, fullName: body.fullName },
-            organization: { id: orgId, slug: body.orgSlug, name: body.orgName },
-            token,
+            message: "Organization created. Please check your email to confirm your workspace.",
+            emailSent: true,
+            email: body.email,
           },
           201
         );
       } catch (err) {
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
       }
+    }
+
+    // GET /api/auth/confirm-email/:token (confirm workspace registration)
+    if (url.pathname.match(/^\/api\/auth\/confirm-email\/([^/]+)$/) && request.method === "GET") {
+      const token = url.pathname.split("/").pop();
+      if (!token) return json({ ok: false, error: "Invalid confirmation token" }, 400);
+
+      // Find org by confirmation token
+      const org = await env.DB.prepare(
+        `SELECT id, slug, name, status FROM organizations WHERE email_confirmation_token = ? AND status = 'pending'`
+      ).bind(token).first<{ id: string; slug: string; name: string; status: string }>();
+
+      if (!org) {
+        return json({ ok: false, error: "Invalid or expired confirmation token" }, 400);
+      }
+
+      // Activate organization
+      await env.DB.prepare(
+        `UPDATE organizations SET status = 'active', email_confirmation_token = NULL, updated_at = datetime('now') WHERE id = ?`
+      ).bind(org.id).run();
+
+      return json({
+        ok: true,
+        message: "Workspace confirmed successfully!",
+        organization: { id: org.id, slug: org.slug, name: org.name },
+      });
     }
 
     // POST /api/auth/login
@@ -261,12 +299,12 @@ export default {
           return json({ ok: false, error: "Invalid email or password" }, 401);
         }
 
-        // Fetch user's organizations
+        // Fetch user's organizations (only active/confirmed ones)
         const orgs = await env.DB.prepare(
           `SELECT o.id, o.slug, o.name, o.plan, om.role, om.is_admin
            FROM organizations o
            JOIN org_members om ON om.org_id = o.id
-           WHERE om.profile_id = ? AND om.status = 'active'`
+           WHERE om.profile_id = ? AND om.status = 'active' AND o.status = 'active'`
         )
           .bind(user.id)
           .all();

@@ -27,6 +27,7 @@ import { HomePage } from "@/features/marketing/site/pages/HomePage";
 import { SiteShell } from "@/features/marketing/site/SiteShell";
 import { OrgRegisterView } from "@/features/auth/OrgRegisterView";
 import { VerifyEmailView } from "@/features/auth/VerifyEmailView";
+import { ConfirmEmailView } from "@/features/auth/ConfirmEmailView";
 import { PayView } from "@/features/marketing/PayView";
 import { PrivacyView, TermsView } from "@/features/marketing/LegalView";
 import { LoginScreenV3, StaffLoginScreen } from "@/features/auth/LoginScreenV3";
@@ -128,6 +129,7 @@ export const router = createBrowserRouter(guardRoutes([
   { path: "/signup", element: <SignupRedirect /> },
   { path: "/register", element: <OrgRegisterView /> },
   { path: "/verify-email", element: <VerifyEmailView /> },
+  { path: "/confirm-email/:token", element: <ConfirmEmailView /> },
   { path: "/accept-invite", element: <AcceptInviteView /> },
   { path: "/privacy", element: <PrivacyView /> },
   { path: "/terms", element: <TermsView /> },

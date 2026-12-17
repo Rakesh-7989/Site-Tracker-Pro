@@ -75,8 +75,8 @@ export function OrgRegisterView(): JSX.Element {
     });
     setBusy(false);
     if (res.ok) {
-      // Carry the pending address — /verify-email has no session to read yet.
-      setRedirect(`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`);
+      // Registration created org as pending; email confirmation sent.
+      setRedirect(`/confirm-email?email=${encodeURIComponent(email.trim().toLowerCase())}`);
     } else {
       setError(res.error || "Registration failed");
     }
@@ -84,12 +84,8 @@ export function OrgRegisterView(): JSX.Element {
 
   useEffect(() => {
     if (redirect) {
-      const timeout = setTimeout(() => {
-        window.location.href = redirect;
-      }, 500);
-      return () => clearTimeout(timeout);
+      window.location.href = redirect;
     }
-    return;
   }, [redirect]);
 
   if (status === "ready" && session) return <Navigate to="/dashboard" replace />;
