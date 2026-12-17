@@ -177,6 +177,18 @@ export async function requireCurrentLedger(env) {
   }
 }
 
+export async function requireImportSchema(env) {
+  await requireCurrentLedger(env);
+  const { compareSchema, schemaQuery } = await import("./schema-parity.mjs");
+  const snapshot = await requestD1(env, schemaQuery, []);
+  const diff = compareSchema(snapshot.results);
+  if (!diff.ok) {
+    throw new Error(
+      `D1 schema differs from release (${diff.missing.length} missing, ${diff.changed.length} changed, ${diff.extra.length} extra). Review on a clone before importing.`,
+    );
+  }
+}
+
 async function queryD1(env, sql, params) {
   const first = await requestD1(env, sql, params);
   if (!Number.isInteger(first.meta?.changes)) {
@@ -488,7 +500,7 @@ async function main() {
     }
   }
 
-  if (opts.apply) await requireCurrentLedger(env);
+  if (opts.apply) await requireImportSchema(env);
   const modeLabel = opts.apply ? "APPLY (primary-key conflict skipping -> D1)" : "DRY-RUN (no writes to D1)";
   console.log(`\n── Supabase -> Cloudflare D1 Migration [${modeLabel}] ──\n`);
 

@@ -47,3 +47,33 @@ it("upgrades a populated 0019 baseline without losing children or rewriting proj
     db.close();
   }
 });
+
+it("blocks imports with a current ledger but changed constraints or missing indexes", async () => {
+  const { requireImportSchema } = await import("../scripts/cloudflare/migrate-supabase-to-d1.mjs");
+  const { releaseSchema, schemaQuery } = await import("../scripts/cloudflare/schema-parity.mjs");
+  const rows = releaseSchema();
+  vi.stubGlobal("fetch", vi.fn(async (_, options) => {
+    const { sql } = JSON.parse(options.body);
+    expect(["SELECT name FROM d1_migrations ORDER BY id", schemaQuery]).toContain(sql);
+    const results = sql === schemaQuery ? rows : files.map(name => ({ name }));
+    return Response.json({ success: true, result: [{ success: true, results }] });
+  }));
+  try {
+    await requireImportSchema({});
+    rows.find(row => row.type === "table").sql = "CREATE TABLE changed(id TEXT)";
+    rows.splice(rows.findIndex(row => row.type === "index"), 1);
+    await expect(requireImportSchema({})).rejects.toThrow(/1 missing, 1 changed/);
+    rows.push({ type: "trigger", name: "unexpected", sql: "unexpected" });
+    await expect(requireImportSchema({})).rejects.toThrow(/1 extra/);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("accepts compact D1 SQL without changing quoted defaults", async () => {
+  const { compareSchema } = await import("../scripts/cloudflare/schema-parity.mjs");
+  const schema = sql => [{ type: "table", name: "a", sql }];
+  const expected = schema("CREATE TABLE a (\n label TEXT DEFAULT 'a  b' -- note\n)");
+  expect(compareSchema(schema("CREATE TABLE a(label TEXT DEFAULT 'a  b')"), expected).ok).toBe(true);
+  expect(compareSchema(schema("CREATE TABLE a(label TEXT DEFAULT 'a b')"), expected).ok).toBe(false);
+});

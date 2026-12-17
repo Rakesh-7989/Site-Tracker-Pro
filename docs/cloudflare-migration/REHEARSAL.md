@@ -4,7 +4,9 @@
 
 ## 1. Establish a recoverable baseline
 
-The names and order of columns for all 160 live application tables matched a local database built through 0019. Only four migration filenames are recorded remotely. This does not establish equality of constraints, indexes, triggers or data backfills. See [the earlier diff](CUTOVER_CHECK.md) for the 4 absent tables and 68 missing columns.
+Read-only D1 metadata comparison found 160 application tables and 181 explicit indexes. After ignoring comments and formatting, all 341 definitions matched the local 0019 baseline. Compared with 0027, 22 objects were missing and 20 definitions differed. The remote ledger lists only four migrations. A matching schema cannot establish that backfills ran or that tenant data is complete.
+
+The importer now requires both an exact ordered ledger and matching application schema before any writes. It compares SQLite definitions including constraints, indexes, triggers and views. It ignores SQLite and Cloudflare internal objects and the ledger table. Review differences on a restored clone. Never edit the ledger to bypass this check.
 
 Before any remote write, export a consistent source snapshot and D1 backup and demonstrate a restore to a separate database. Compare table definitions, foreign keys, unique indexes, triggers and backfills there. Prefer a fresh target with a new ledger. Preserve D1-only data for review. Do not insert artificial ledger entries or replay 0005–0019 on the existing database.
 
