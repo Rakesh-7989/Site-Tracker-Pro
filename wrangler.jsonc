@@ -1,6 +1,5 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "previews": {},
   "name": "sitetrackpro",
   "compatibility_date": "2026-11-25",
   "assets": {
