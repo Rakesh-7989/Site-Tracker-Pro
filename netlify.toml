@@ -1,0 +1,5 @@
+# Keep the Netlify SPA rewrite out of Vite's shared public assets.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
