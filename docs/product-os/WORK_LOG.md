@@ -33,6 +33,41 @@
 
 ---
 
+## 2026-12-17 — Session 2: Phase 0 reconciliation — main/prod tree alignment
+
+**Actor**: Dot (Team Lead); Founder: Rakesh.
+
+### What was done
+1. Created dev branch `dot/phase0-reconcile-main-prod` from `resolve-prod-conflicts`.
+2. Investigated `origin/main` vs `origin/prod` divergence: 12 files differed (package.json, router.tsx, OrgRegisterView.tsx, workers/api/src/index.ts, wrangler.jsonc, public/_redirects, ConfirmEmailView.tsx, check-spa-redirects.mjs, netlify.toml, .fast/*, cloudflare 0020 migration).
+3. Adopted prod's production-hardened auth flow (JWT-based instant signup, no email confirmation token) onto the dev branch.
+4. Removed dev-only files: .fast/, netlify.toml, check-spa-redirects.mjs, ConfirmEmailView.tsx, cloudflare 0020 migration.
+5. Added public/_redirects for SPA routing.
+6. Committed reconciliation in 2 checkpoints (92bc4be, c15a20a).
+7. Pushed branch to origin: `dot/phase0-reconcile-main-prod`.
+
+### Evidence
+- Branch `dot/phase0-reconcile-main-prod` on origin
+- `git diff --stat HEAD origin/prod` → only `docs/product-os/` remains (intentional new work); all 12 previously diverging files now match prod
+- tsc --noEmit: 0 errors
+- eslint . --max-warnings=0: 0 errors
+
+### Gates run
+- tsc: clean (0 errors)
+- eslint: clean (0 errors)
+- vitest / smoke / build: pending
+
+### Founder decisions required
+- **Merge `dot/phase0-reconcile-main-prod` → prod** (production deployment approval required per your authority table)
+- Merge/push pending Cashfree removal (mig 267 + live EF/secret cleanup) — production deployment approval
+- `*.sitetrackpro.in` wildcard CNAME → Vercel (B6 subdomains)
+- WhatsApp/Twilio/push keys, mobile `.aab`, AI keys, cloudflare cutover, restore drill, Sentry DSN, UptimeRobot
+
+### Next module
+- Continue Phase 0: open PRs, migration checks, ongoing work inspection → module inventory vs. 35 STP workstreams → prioritized rebuild backlog → isolated incremental development.
+
+---
+
 ## Template for future entries
 
 ```
