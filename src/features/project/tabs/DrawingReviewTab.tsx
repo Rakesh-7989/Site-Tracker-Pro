@@ -67,6 +67,7 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [approveTarget, setApproveTarget] = useState<ApprovalDrawing | null>(null);
   const [revisionParent, setRevisionParent] = useState<ApprovalDrawing | null>(null);
+  const [linkCode, setLinkCode] = useState<{ projectId: string; token: string; code: string } | null>(null);
   const [linkModal, setLinkModal] = useState(false);
   const [pinTarget, setPinTarget] = useState<{ x: number; y: number } | null>(null);
   const [pinBody, setPinBody] = useState("");
@@ -82,7 +83,7 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
     if (res.ok) setRows(res.data); else setError(res.error);
     if (canManageLinks) {
       const lr = await listShareLinks(client as TypedSupabaseClient, projectId);
-      if (lr.ok) setShareLinks(lr.data);
+      if (lr.ok) setShareLinks(lr.data); else setError(lr.error);
     }
     setLoading(false);
   }, [projectId, canManageLinks]);
@@ -184,6 +185,7 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
     setError(null);
     const res = await createShareLink(client as TypedSupabaseClient, { projectId, ...input });
     if (!res.ok) { setError(res.error); return; }
+    setLinkCode(res.data.otp ? { projectId, token: res.data.token, code: res.data.otp } : null);
     setLinkModal(false);
     await reload();
   }, [projectId, reload]);
@@ -250,6 +252,14 @@ export function DrawingReviewTab({ projectId }: { projectId: string }): JSX.Elem
   return (
     <div className="space-y-6">
       {error && <Alert variant="danger">{error}</Alert>}
+      {canManageLinks && linkCode?.projectId === projectId && (
+        <div role="status" className="break-all rounded border border-border p-3 text-sm text-fg-primary">
+          <p>{shareUrl(linkCode.token)}</p>
+          Send this one-time code separately. <strong>{linkCode.code}</strong>
+          {isCloudflareBackendEnabled() && " It expires in 15 minutes."}
+          <Button size="sm" variant="ghost" onClick={() => setLinkCode(null)}>Dismiss</Button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         <StatCard icon="image" label="Revisions" value={analytics.totalRevisions} accent="orange" />
@@ -505,10 +515,10 @@ function LinkModal({ open, busy, onClose, onCreate }: { open: boolean; busy: boo
           <Input fit type="date" value={draft.expiresAt} onChange={e => setDraft(p => ({ ...p, expiresAt: e.target.value }))} aria-label="Expires" />
           <Input fit type="number" min={1} value={draft.maxViews} onChange={e => setDraft(p => ({ ...p, maxViews: e.target.value }))} placeholder="Max views" aria-label="Max views" />
         </div>
-        <Input fit value={draft.password} onChange={e => setDraft(p => ({ ...p, password: e.target.value }))} placeholder="Password (optional)" />
+        <Input fit type="password" value={draft.password} onChange={e => setDraft(p => ({ ...p, password: e.target.value }))} placeholder="Password (optional)" />
         <div className="flex items-center gap-2 text-[12px] text-fg-secondary">
           <input type="checkbox" id="lnk-otp" checked={draft.needOtp} onChange={e => setDraft(p => ({ ...p, needOtp: e.target.checked }))} className="accent-[var(--st-accent)]" />
-          <label htmlFor="lnk-otp">Email one-time code on first open</label>
+          <label htmlFor="lnk-otp">Generate a one-time code to share separately</label>
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>

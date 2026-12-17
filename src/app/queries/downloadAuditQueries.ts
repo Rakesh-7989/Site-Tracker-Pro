@@ -8,7 +8,7 @@
 // self + member; no update/delete. So the org rollup only surfaces downloads
 // from projects the caller can already see.
 
-import type { MemberProjectScope } from "./queries";
+import { listProjectsForOrg, type MemberProjectScope } from "./queries";
 import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -87,6 +87,11 @@ export async function logDownloadEvent(client: any, input: DownloadEventInput): 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgProjectsBrief(client: any, orgId: string, scope: MemberProjectScope = { mode: "all" }): Promise<Result<ProjectBrief[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const projects = await listProjectsForOrg(client, orgId, scope);
+      if (!projects.ok) return er(projects.error);
+      return ok(projects.data.map(({ id, name, type }) => ({ id, name, type })));
+    }
     if (!client) return { ok: true, data: [] };
     let q = client
       .from("projects")

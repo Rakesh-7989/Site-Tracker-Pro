@@ -106,7 +106,7 @@ function Inner(): JSX.Element {
   useEffect(() => {
     if (!canAssign) return;
     void (async () => {
-      const client = await getClient(); if (!client) return;
+      const client = await getClient(); if (!client && !isCloudflareBackendEnabled()) return;
       const res = await listStaff(client);
       if (res.ok) setStaff(res.data);
     })();

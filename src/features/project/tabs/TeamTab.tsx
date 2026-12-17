@@ -1,3 +1,5 @@
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 // SiteTrack Pro — project Team tab.
 //
 // Lists active project members with their per-project role. Org admins
@@ -34,8 +36,8 @@ export function TeamTab({ projectId, orgId, members, onReload }: {
     if (!canManage) return;
     setPendError(null);
     const client = await getClient();
-    if (!client) return;
-    const res = await listPendingRequests(client, projectId);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await listPendingRequests(client as TypedSupabaseClient, projectId);
     if (res.ok) setPending(res.data);
     else setPendError(res.error);
   }, [projectId, canManage]);
@@ -45,8 +47,8 @@ export function TeamTab({ projectId, orgId, members, onReload }: {
   const handleApprove = async (reqId: string) => {
     setBusyId(reqId);
     const client = await getClient();
-    if (!client) { setBusyId(null); return; }
-    await approveRequest(client, reqId);
+    if (!client && !isCloudflareBackendEnabled()) { setBusyId(null); return; }
+    await approveRequest(client as TypedSupabaseClient, reqId);
     setBusyId(null);
     void reloadPending();
     onReload();
@@ -55,8 +57,8 @@ export function TeamTab({ projectId, orgId, members, onReload }: {
   const handleReject = async (reqId: string) => {
     setBusyId(reqId);
     const client = await getClient();
-    if (!client) { setBusyId(null); return; }
-    await rejectRequest(client, reqId);
+    if (!client && !isCloudflareBackendEnabled()) { setBusyId(null); return; }
+    await rejectRequest(client as TypedSupabaseClient, reqId);
     setBusyId(null);
     void reloadPending();
   };

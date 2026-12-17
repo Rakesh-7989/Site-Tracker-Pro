@@ -91,21 +91,21 @@ const asBuilding = (r: Record<string, unknown>): SpatialBuilding => ({
 const asFloor = (r: Record<string, unknown>): SpatialFloor => ({
   id: String(r.id),
   buildingId: String(r.building_id),
-  level: Number(r.level ?? 0),
+  level: Number(r.level ?? r.floor_number ?? 0),
   name: r.name == null ? null : String(r.name),
 });
 
 const asZone = (r: Record<string, unknown>): SpatialZone => ({
   id: String(r.id),
   floorId: String(r.floor_id),
-  zoneName: String(r.zone_name ?? ""),
+  zoneName: String(r.zone_name ?? r.name ?? ""),
   zoneType: String(r.zone_type ?? ""),
 });
 
 const asRoom = (r: Record<string, unknown>): SpatialRoom => ({
   id: String(r.id),
   zoneId: String(r.zone_id),
-  roomName: String(r.room_name ?? ""),
+  roomName: String(r.room_name ?? r.name ?? ""),
   roomType: r.room_type == null ? null : String(r.room_type),
 });
 
@@ -117,6 +117,10 @@ export async function listSites(
   projectId?: string,
 ): Promise<Result<SpatialSite[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listSpatialSites", { projectId });
+      return res.ok ? ok(res.data.map(asSite)) : res;
+    }
     if (!client) return ok([]);
     const table = client.from("sites");
     let query = table.select("*").order("name");
@@ -132,6 +136,10 @@ export async function listSites(
 /** List buildings for a site. */
 export async function listBuildings(client: TypedSupabaseClient, siteId: string): Promise<Result<SpatialBuilding[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listSpatialBuildings", { siteId });
+      return res.ok ? ok(res.data.map(asBuilding)) : res;
+    }
     if (!client) return ok([]);
     const { data, error } = await client
       .from("buildings")
@@ -148,6 +156,10 @@ export async function listBuildings(client: TypedSupabaseClient, siteId: string)
 /** List floors for a building. NOTE: the 206 table is `spatial_floors`. */
 export async function listFloors(client: TypedSupabaseClient, buildingId: string): Promise<Result<SpatialFloor[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listSpatialFloors", { buildingId });
+      return res.ok ? ok(res.data.map(asFloor)) : res;
+    }
     if (!client) return ok([]);
     const { data, error } = await client
       .from("spatial_floors")
@@ -164,6 +176,10 @@ export async function listFloors(client: TypedSupabaseClient, buildingId: string
 /** List zones for a floor. */
 export async function listZones(client: TypedSupabaseClient, floorId: string): Promise<Result<SpatialZone[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listSpatialZones", { floorId });
+      return res.ok ? ok(res.data.map(asZone)) : res;
+    }
     if (!client) return ok([]);
     const { data, error } = await client
       .from("zones")
@@ -180,6 +196,10 @@ export async function listZones(client: TypedSupabaseClient, floorId: string): P
 /** List rooms for a zone. */
 export async function listRooms(client: TypedSupabaseClient, zoneId: string): Promise<Result<SpatialRoom[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listSpatialRooms", { zoneId });
+      return res.ok ? ok(res.data.map(asRoom)) : res;
+    }
     if (!client) return ok([]);
     const { data, error } = await client
       .from("rooms")

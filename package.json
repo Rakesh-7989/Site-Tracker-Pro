@@ -26,6 +26,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "postbuild": "node scripts/ci/check-spa-redirects.mjs",
     "preview": "vite preview",
     "smoke": "node scripts/ci/smoke.mjs",
     "setup": "node scripts/ci/setup.mjs",

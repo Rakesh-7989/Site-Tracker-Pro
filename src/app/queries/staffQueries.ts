@@ -1,3 +1,4 @@
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 // SiteTrack Pro — platform staff hierarchy queries (migration 99/100).
 // Owner+Head only (enforced server-side by the RPCs + staff_invites RLS).
 
@@ -38,6 +39,7 @@ export function staffJoinUrl(token: string): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createStaffInvite(client: any, opts: { email?: string; tier?: StaffTier } = {}): Promise<SResult<StaffInvite>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "createStaffInvite", opts);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.rpc("create_staff_invite", {
       p_email: opts.email?.trim() || null,
@@ -54,6 +56,7 @@ export async function createStaffInvite(client: any, opts: { email?: string; tie
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function sendStaffInvite(client: any, opts: { email: string; tier?: StaffTier }): Promise<SResult<{ token: string; emailSent: boolean }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "sendStaffInvite", opts);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.functions.invoke("send-staff-invite", { body: { email: opts.email.trim().toLowerCase(), tier: opts.tier ?? "member" } });
     if (error) {
@@ -69,6 +72,7 @@ export async function sendStaffInvite(client: any, opts: { email: string; tier?:
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function assignSignupRequest(client: any, requestId: string, staffId: string | null): Promise<SResult<true>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "assignSignupRequest", { requestId, staffId });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("assign_signup_to_staff", { p_request: requestId, p_staff: staffId });
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -80,6 +84,7 @@ export async function assignSignupRequest(client: any, requestId: string, staffI
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listStaff(client: any): Promise<SResult<StaffMember[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "listStaff", {});
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("list_platform_staff");
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -99,6 +104,7 @@ export async function listStaff(client: any): Promise<SResult<StaffMember[]>> {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listStaffInvites(client: any): Promise<SResult<StaffInvite[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "listStaffInvites", {});
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("staff_invites")
@@ -114,6 +120,7 @@ export async function listStaffInvites(client: any): Promise<SResult<StaffInvite
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function revokeStaffInvite(client: any, id: string): Promise<SResult<true>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "revokeStaffInvite", { id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("staff_invites").update({ revoked_at: new Date().toISOString() }).eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -128,6 +135,7 @@ export const STAFF_AREA_LABEL: Record<string, string> = { signups: "Signups", or
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listStaffAreas(client: any, staffId: string): Promise<SResult<string[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "listStaffAreas", { staffId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.rpc("list_staff_areas", { p_staff: staffId });
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -143,6 +151,13 @@ export async function listStaffAreas(client: any, staffId: string): Promise<SRes
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listAllStaffAreas(client: any): Promise<SResult<Map<string, string[]>>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Array<{ staff_id: string; area: string }>>("platform", "listAllStaffAreas");
+      if (!res.ok) return res;
+      const map = new Map<string, string[]>();
+      for (const r of res.data) map.set(r.staff_id, [...(map.get(r.staff_id) ?? []), r.area]);
+      return { ok: true, data: map };
+    }
     if (!client) return { ok: true, data: new Map() };
     const { data, error } = await client.rpc("list_all_staff_areas");
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -159,6 +174,7 @@ export async function listAllStaffAreas(client: any): Promise<SResult<Map<string
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setStaffAreas(client: any, staffId: string, areas: string[]): Promise<SResult<true>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "setStaffAreas", { staffId, areas });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.rpc("set_staff_areas", { p_staff: staffId, p_areas: areas });
     if (error) return { ok: false, error: String(error.message ?? error) };

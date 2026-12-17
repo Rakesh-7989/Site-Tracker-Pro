@@ -113,21 +113,8 @@ export async function upsertStatutoryApproval(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.createStatutoryApproval(input.projectId, {
-        kind: input.kind ?? "other",
-        title: input.title,
-        authority: input.authority ?? null,
-        refNo: input.refNo ?? null,
-        appliedAt: input.appliedAt ?? null,
-        validUntil: input.validUntil ?? null,
-        cost: input.cost ?? 0,
-        notes: input.notes ?? null,
-      });
-      if (!res.ok) return er(res.error ?? "Failed to save statutory approval");
-      return ok({ id: String(res.data?.id ?? "") });
-    }
-    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("site", "saveStatutory", input);
+    if (!client) return { ok: false, error: "Backend not configured." };
     const row: Record<string, unknown> = {
       project_id: input.projectId,
       kind: input.kind ?? "other",
@@ -155,7 +142,8 @@ export async function upsertStatutoryApproval(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setStatutoryStatus(client: any, id: string, status: StatutoryStatus): Promise<Result<{ ok: true }>> {
   try {
-    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "status", { table: "statutory_approvals", id, status });
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { error } = await client.from("statutory_approvals").update({ status }).eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });
@@ -165,7 +153,8 @@ export async function setStatutoryStatus(client: any, id: string, status: Statut
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteStatutoryApproval(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
-    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "delete", { table: "statutory_approvals", id });
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { error } = await client.from("statutory_approvals").delete().eq("id", id);
     if (error) return dbe(error);
     return ok({ ok: true });

@@ -7,6 +7,7 @@
  */
 
 import { TenantSecurityError, type SecurityContext } from "../middleware/tenant";
+import { design } from "../actions/design";
 import { assertProjectReadable } from "./projectAccess";
 
 export class PhaseDParityRepository {
@@ -339,7 +340,7 @@ export class PhaseDParityRepository {
     await this.assertOrgReadable(ctx, orgId);
     const { results } = await this.db
       .prepare(
-        `SELECT de.*, p.name AS project_name, u.name AS downloaded_by_name
+        `SELECT de.*, p.name AS project_name, u.full_name AS downloaded_by_name
          FROM download_events de
          JOIN projects p ON p.id = de.project_id
          LEFT JOIN users u ON u.id = de.downloaded_by
@@ -492,41 +493,9 @@ export class PhaseDParityRepository {
     projectId: string,
     patch: { stageOrder?: number; reviewNote?: string | null; reviewedBy?: string | null; approvedBy?: string | null }
   ) {
-    const access = await assertProjectReadable(this.db, ctx, projectId);
-    this.assertOwnerWrite(access, "update design workflow");
-    const existing = await this.getDesignWorkflow(ctx, projectId) as Record<string, unknown> | null;
-    const nextOrder = patch.stageOrder !== undefined ? patch.stageOrder : Number(existing?.stage_order ?? 0);
-    if (existing) {
-      await this.db
-        .prepare(
-          `UPDATE design_workflow
-           SET stage_order = ?,
-               review_note = COALESCE(?, review_note),
-               reviewed_by = COALESCE(?, reviewed_by),
-               reviewed_at = CASE WHEN ? IS NOT NULL THEN datetime('now') ELSE reviewed_at END,
-               approved_by = COALESCE(?, approved_by),
-               approved_at = CASE WHEN ? IS NOT NULL THEN datetime('now') ELSE approved_at END
-           WHERE project_id = ?`
-        )
-        .bind(
-          nextOrder,
-          patch.reviewNote ?? null,
-          patch.reviewedBy ?? null,
-          patch.reviewedBy ?? null,
-          patch.approvedBy ?? null,
-          patch.approvedBy ?? null,
-          projectId
-        )
-        .run();
-    } else {
-      await this.db
-        .prepare(
-          `INSERT INTO design_workflow (id, project_id, stage_order, review_note, reviewed_by, approved_by)
-           VALUES (?, ?, ?, ?, ?, ?)`
-        )
-        .bind(`dwf_${crypto.randomUUID()}`, projectId, nextOrder, patch.reviewNote ?? null, patch.reviewedBy ?? null, patch.approvedBy ?? null)
-        .run();
-    }
+    const op = patch.approvedBy ? "approve" : patch.reviewNote != null ? "review" :
+      patch.stageOrder === 0 ? "reset" : patch.stageOrder === undefined ? "ensure" : "advance";
+    await design(this.db, ctx, "workflow", { projectId, op, target: patch.stageOrder, note: patch.reviewNote });
   }
 
   async getIntegrationStatus(ctx: SecurityContext, orgId: string) {
@@ -596,7 +565,7 @@ export class PhaseDParityRepository {
     await assertProjectReadable(this.db, ctx, po.project_id);
     const { results } = await this.db
       .prepare(
-        `SELECT pr.*, u.name AS received_by_name
+        `SELECT pr.*, u.full_name AS received_by_name
          FROM po_receipts pr LEFT JOIN users u ON u.id = pr.received_by
          WHERE pr.po_id = ? ORDER BY pr.received_date DESC, pr.created_at DESC LIMIT 200`
       )

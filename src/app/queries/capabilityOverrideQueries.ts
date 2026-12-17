@@ -117,6 +117,7 @@ export async function clearCapabilityOverride(
   input: { orgId: string | null; role: IdentityRole; capability: Capability },
 ): Promise<OverrideResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "clearCapabilityOverride", input);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     let del = client.from("role_capability_overrides").delete()
       .eq("role", input.role)

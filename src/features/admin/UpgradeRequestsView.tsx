@@ -1,4 +1,5 @@
-﻿import { getClient } from "@/lib/supabase/supabase";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import { getClient } from "@/lib/supabase/supabase";
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -59,7 +60,7 @@ export function UpgradeRequestsView(): JSX.Element {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     const client = await getClient();
-    if (!client) { setError("Backend unavailable."); setLoading(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setError("Backend unavailable."); setLoading(false); return; }
     const [r, s] = await Promise.all([
       listUpgradeRequests(client, { limit: UPGRADE_PAGE_SIZE, offset: page * UPGRADE_PAGE_SIZE }),
       canAssign ? listStaff(client) : Promise.resolve({ ok: true as const, data: [] as StaffMember[] }),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth, useCan, useOrgSwitcher } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
-import { memberProjectScope } from "@/app/queries/queries";
+import { listProjectsForOrg, memberProjectScope } from "@/app/queries/queries";
 import { Card, Button, Spinner, Alert } from "@/components/ui/atoms";
 import { Input, Select } from "@/components/ui/forms";
 import { DataTable, type Column } from "@/components/ui/DataTable";
@@ -25,6 +25,7 @@ export function MeasurementBookView(): JSX.Element {
   const [rows, setRows] = useState<MbEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [mbNo, setMbNo] = useState("");
   const [pageNo, setPageNo] = useState("");
   const [desc, setDesc] = useState("");
@@ -39,19 +40,18 @@ export function MeasurementBookView(): JSX.Element {
   const loadProjects = useCallback(async () => {
     if (!activeOrg?.orgId) return;
     const client = await getClient();
-    if (!client) return;
-    const scope = memberProjectScope(session2);
-    let q = client.from("projects").select("id, name").eq("org_id", activeOrg.orgId);
-    if (scope.mode === "member") {
-      if (scope.projectIds.length === 0) { setProjects([]); return; }
-      q = q.in("id", scope.projectIds);
-    }
-    const { data } = await q;
-    setProjects(data ?? []);
-    if (data?.length) setSelProject(data[0].id);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const result = await listProjectsForOrg(client as TypedSupabaseClient, activeOrg.orgId, memberProjectScope(session2));
+    if (!result.ok) { setProjects([]); setSelProject(""); setError(result.error); return; }
+    setProjects(result.data);
+    setSelProject(current => result.data.some(p => p.id === current) ? current : result.data[0]?.id ?? "");
   }, [activeOrg?.orgId, session2]);
 
   useEffect(() => { void loadProjects(); }, [loadProjects]);
+
+  const member = session2.projectMemberships.find(m => m.projectId === selProject && !m.removedAt);
+  const canVerify = canEdit && (activeOrg?.isAdmin || ["orgadmin", "superadmin"].includes(session2.user.identityRole)
+    || (member && ["pm", "project_head", "project_admin"].some(role => role === member.role || role === session2.user.identityRole)));
 
   const reload = useCallback(async () => {
     if (!selProject) { setRows([]); setLoading(false); return; }
@@ -63,9 +63,9 @@ export function MeasurementBookView(): JSX.Element {
     setLoading(false);
   }, [selProject]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { setActionError(null); void reload(); }, [reload]);
 
-  const { busy, run } = useAction(reload, setError);
+  const { busy, run } = useAction(reload, setActionError);
 
   const add = async () => {
     if (!mbNo.trim() || !desc.trim() || !qty.trim() || !session || !selProject) return;
@@ -105,9 +105,21 @@ export function MeasurementBookView(): JSX.Element {
     },
     {
       key: "status", header: "Status", className: "flex-shrink-0",
-      render: r => canEdit ? (
-        <Select fit className="w-auto text-xs" value={r.status} onChange={e => { const v = e.target.value as MbStatus; void run(`s-${r.id}`, c => setMbStatus(c, r.id, v), { apply: () => setRows(prev => prev.map(x => x.id === r.id ? { ...x, status: v } : x)), rollback: () => setRows(prev => prev.map(x => x.id === r.id ? { ...x, status: r.status } : x)) }); }} options={STATUS_OPTS} />
-      ) : <span className="text-xs text-fg-secondary">{r.status}</span>,
+      render: r => {
+        const label = <span className="text-xs text-fg-secondary">{r.status}</span>;
+        if (!canEdit) return label;
+        if (isCloudflareBackendEnabled()) {
+          if (!canVerify || r.status !== "recorded") return label;
+          return <Button disabled={!!busy} onClick={() => void run(`s-${r.id}`, c => setMbStatus(c, r.id, "verified", selProject))}>
+            {busy === `s-${r.id}` ? "Verifying…" : "Verify"}
+          </Button>;
+        }
+        return <Select fit className="w-auto text-xs" value={r.status} disabled={!!busy}
+          onChange={e => {
+            const status = e.target.value as MbStatus;
+            void run(`s-${r.id}`, c => setMbStatus(c, r.id, status, selProject));
+          }} options={STATUS_OPTS} />;
+      },
     },
   ];
 
@@ -122,7 +134,7 @@ export function MeasurementBookView(): JSX.Element {
             <Select fit compact className="w-56" value={selProject} onChange={e => setSelProject(e.target.value)} options={projects.map(p => ({ value: p.id, label: p.name }))} />
             {rows.length > 0 && <span className="text-sm text-fg-secondary ml-auto">Total: ₹{totalAmount.toLocaleString("en-IN")}</span>}
           </div>
-          {error && <Alert variant="danger">{error}</Alert>}
+          {actionError && <Alert variant="danger">{actionError}</Alert>}
           {canEdit && selProject && (
             <Card className="p-3 space-y-3">
               <div className="flex gap-2 flex-wrap items-end">

@@ -112,6 +112,7 @@ export async function createMaterialRequest(client: any, input: { projectId: str
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setMaterialRequestStatus(client: any, id: string, status: RequestStatus, approvedById?: string | null): Promise<Result<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "setMaterialRequestStatus", { id, status });
   if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   // status transitions are manager-gated in RLS; attaching the approver on
   // the first forward move
@@ -124,7 +125,9 @@ async function chainUpdate(chain: any, id: string): Promise<Result<{ ok: true }>
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const deleteMaterialRequest = (client: any, id: string) => simpleDelete(client, "material_requests", id);
+export const deleteMaterialRequest = (client: any, id: string) => isCloudflareBackendEnabled()
+  ? cloudflareApi.action<{ ok: true }>("procurement", "deleteMaterialRequest", { id })
+  : simpleDelete(client, "material_requests", id);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function simpleDelete(client: any, table: string, id: string): Promise<Result<{ ok: true }>> {

@@ -1,4 +1,5 @@
-﻿import { useEffect, useState, useCallback } from "react";
+﻿import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth, useOrgSwitcher, PlanGate } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
@@ -65,15 +66,15 @@ function Inner({ orgId, user, nav }: { orgId: string; user: { id: string; identi
     void (async () => {
       setLoading(true);
       const client = await getClient();
-      if (!client) { setLoading(false); return; }
-      const res = await listProjectsForOrg(client, orgId, memberProjectScope(session));
+      if (!client && !isCloudflareBackendEnabled()) { setLoading(false); return; }
+      const res = await listProjectsForOrg(client as TypedSupabaseClient, orgId, memberProjectScope(session));
       if (cancelled) return;
       if (res.ok) {
         setProjects(res.data);
         if (res.data.length > 0) {
           const firstPid = res.data[0].id;
           setSelProject(firstPid);
-          await fetchHierarchy(client, firstPid);
+          await fetchHierarchy(client as TypedSupabaseClient, firstPid);
         }
       }
       setLoading(false);
@@ -86,8 +87,8 @@ function Inner({ orgId, user, nav }: { orgId: string; user: { id: string; identi
     let cancelled = false;
     void (async () => {
       const client = await getClient();
-      if (!client || cancelled) return;
-      await fetchHierarchy(client, selProject);
+      if ((!client && !isCloudflareBackendEnabled()) || cancelled) return;
+      await fetchHierarchy(client as TypedSupabaseClient, selProject);
     })();
     return () => { cancelled = true; };
   }, [selProject, fetchHierarchy]);
@@ -95,8 +96,8 @@ function Inner({ orgId, user, nav }: { orgId: string; user: { id: string; identi
   const refresh = useCallback(async () => {
     if (!selProject) return;
     const client = await getClient();
-    if (!client) return;
-    await fetchHierarchy(client, selProject);
+    if (!client && !isCloudflareBackendEnabled()) return;
+    await fetchHierarchy(client as TypedSupabaseClient, selProject);
   }, [selProject, fetchHierarchy]);
 
   const toggleNode = (key: string) => setExpanded(p => ({ ...p, [key]: !p[key] }));
@@ -109,16 +110,16 @@ function Inner({ orgId, user, nav }: { orgId: string; user: { id: string; identi
     const name = window.prompt("Block name (e.g. Block A, Tower 1):"); if (!name) return;
     const code = window.prompt("Short code (2 chars, e.g. BA):", name.split(" ").map((x: string) => x[0]).join("").slice(0, 2).toUpperCase()) || "";
     const client = await getClient();
-    if (!client) return;
-    const res = await createBlock(client, { projectId: selProject, name, code: code.toUpperCase() });
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await createBlock(client as TypedSupabaseClient, { projectId: selProject, name, code: code.toUpperCase() });
     if (res.ok) await refresh();
     else alert(res.error);
   };
   const addFloor = async (blockId: string) => {
     const n = window.prompt("Floor number (e.g. 1, 2, B1 for basement):"); if (!n) return;
     const client = await getClient();
-    if (!client) return;
-    const res = await createFloor(client, { blockId, projectId: selProject, number: n });
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await createFloor(client as TypedSupabaseClient, { blockId, projectId: selProject, number: n });
     if (res.ok) await refresh();
     else alert(res.error);
   };
@@ -126,19 +127,19 @@ function Inner({ orgId, user, nav }: { orgId: string; user: { id: string; identi
     const name = window.prompt("Unit name (e.g. 101, A, Shop-1):"); if (!name) return;
     const type = window.prompt("Unit type (2BHK / 3BHK / Shop / Office / etc.):", "2BHK") || "";
     const client = await getClient();
-    if (!client) return;
-    const res = await createUnit(client, { floorId, blockId, projectId: selProject, name, type });
+    if (!client && !isCloudflareBackendEnabled()) return;
+    const res = await createUnit(client as TypedSupabaseClient, { floorId, blockId, projectId: selProject, name, type });
     if (res.ok) await refresh();
     else alert(res.error);
   };
   const del = async (level: string, id: string) => {
     if (!window.confirm(`Delete this ${level}? This also removes its children.`)) return;
     const client = await getClient();
-    if (!client) return;
+    if (!client && !isCloudflareBackendEnabled()) return;
     let res;
-    if (level === "block") res = await deleteBlock(client, id);
-    else if (level === "floor") res = await deleteFloor(client, id);
-    else res = await deleteUnit(client, id);
+    if (level === "block") res = await deleteBlock(client as TypedSupabaseClient, id);
+    else if (level === "floor") res = await deleteFloor(client as TypedSupabaseClient, id);
+    else res = await deleteUnit(client as TypedSupabaseClient, id);
     if (res.ok) await refresh();
     else alert(res.error);
   };

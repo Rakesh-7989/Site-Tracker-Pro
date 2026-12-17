@@ -3,16 +3,18 @@
 // share_project_payload (which enforces password/OTP/expiry/view-limits and
 // increments views server-side). Nothing reads share_links directly here.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Card, Button, Badge, Spinner, Alert, Icon } from "@/components/ui/atoms";
 import { Input } from "@/components/ui/forms";
 import { Modal } from "@/components/ui/Modal";
 import { SignaturePad } from "@/components/ui/SignaturePad";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { getClient } from "@/lib/supabase/supabase";
 import { validateShareLink, fetchSharePayload, approveViaShareLink, type ShareLinkGate } from "@/app/queries/approvalQueries";
 
 interface SharePayload {
+  grant?: string;
   project: {
     id: string; name: string; type: string; status: string; location: string | null;
     start_date: string | null; description: string | null; progress: number | null;
@@ -61,7 +63,7 @@ export function ShareLinkView(): JSX.Element {
   const loadPayload = useCallback(async (tok: string) => {
     setStage("loading");
     const client = await getClient();
-    if (!client) { setStage("invalid"); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setStage("invalid"); return; }
     const res = await fetchSharePayload(client, { token: tok, password: null, otp: null });
     if (!res.ok) { setError(res.error); setStage("invalid"); return; }
     setPayload(res.data as unknown as SharePayload);
@@ -71,7 +73,7 @@ export function ShareLinkView(): JSX.Element {
   const loadGate = useCallback(async (tok: string) => {
     setStage("loading"); setError(null);
     const client = await getClient();
-    if (!client) { setStage("invalid"); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setStage("invalid"); return; }
     const res = await validateShareLink(client, tok);
     if (!res.ok) { setError(res.error); setStage("invalid"); return; }
     if (!res.data.valid) { setStage("invalid"); return; }
@@ -80,13 +82,20 @@ export function ShareLinkView(): JSX.Element {
     await loadPayload(tok);
   }, [loadPayload]);
 
-  useEffect(() => { if (token) void loadGate(token); }, [token, loadGate]);
+  // Avoid consuming a second view on a StrictMode remount.
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!token || opened.current === token) return;
+    opened.current = token;
+    setPayload(null); setPassword(""); setOtp("");
+    void loadGate(token);
+  }, [token, loadGate]);
 
   const submitGate = async () => {
     if (!token) return;
     setBusy(true); setError(null);
     const client = await getClient();
-    if (!client) { setBusy(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setBusy(false); return; }
     const res = await fetchSharePayload(client, { token, password: password || null, otp: otp || null });
     setBusy(false);
     if (!res.ok) { setError("Incorrect password or code, or this link is no longer valid."); return; }
@@ -99,9 +108,9 @@ export function ShareLinkView(): JSX.Element {
     if (decision === "approved" && !approveSig) { setApproveError("Please sign before approving."); return; }
     setApproveBusy(true); setApproveError(null); setApproveOk(null);
     const client = await getClient();
-    if (!client) { setApproveBusy(false); return; }
+    if (!client && !isCloudflareBackendEnabled()) { setApproveBusy(false); return; }
     const res = await approveViaShareLink(client, {
-      token, password: password || null, otp: otp || null,
+      token, grant: payload?.grant, password: password || null, otp: otp || null,
       drawingId, decision, signature: approveSig, approverName: approverName || null,
     });
     setApproveBusy(false);
@@ -109,6 +118,11 @@ export function ShareLinkView(): JSX.Element {
     setApproveOk(res.data.newStatus);
     setApproveOpen(null);
     setApproveSig(null);
+    if (isCloudflareBackendEnabled()) {
+      setPayload(current => current && ({ ...current, drawings: current.drawings.map(drawing =>
+        drawing.id === drawingId ? { ...drawing, approval_status: res.data.newStatus } : drawing) }));
+      return;
+    }
     const reload = await fetchSharePayload(client, { token, password: password || null, otp: otp || null });
     if (reload.ok) setPayload(reload.data as unknown as SharePayload);
   };

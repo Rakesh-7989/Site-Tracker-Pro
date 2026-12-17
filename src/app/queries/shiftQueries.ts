@@ -130,7 +130,7 @@ export async function createShiftRoster(client: any, input: { projectId: string;
     if (!res.ok || !res.data?.id) return dbe({ message: res.error || "Failed to create shift" });
     return ok({ id: res.data.id });
   }
-  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+  if (!client) return { ok: false, error: "Backend not configured." };
   const chain = client.from("shift_roster").insert({
     project_id: input.projectId, worker_name: input.workerName, shift_date: input.shiftDate, shift_name: input.shiftName || "day",
     start_time: input.startTime || null, end_time: input.endTime || null, notes: input.notes || null,
@@ -146,6 +146,7 @@ async function chainInsert(chain: any): Promise<Result<{ id: string }>> {
 export const deleteShiftRoster = (client: any, id: string) => simpleDelete(client, "shift_roster", id);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function simpleDelete(client: any, table: string, id: string): Promise<Result<{ ok: true }>> {
-  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "delete", { table, id });
+  if (!client) return { ok: false, error: "Backend not configured." };
   try { const { error } = await client.from(table).delete().eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }

@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/atoms";
 import { Select } from "@/components/ui/forms";
 import { PlanGate } from "@/auth";
 import { useSession } from "@/auth/OrganizationContext";
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { memberProjectScope } from "@/app/queries/queries";
 
 
@@ -74,6 +75,17 @@ function LabourKioskInner(): JSX.Element {
 
   const load = useCallback(async () => {
     const client = await getClient();
+    if (isCloudflareBackendEnabled() && session.activeOrgId) {
+      const result = await cloudflareApi.listProjects(session.activeOrgId);
+      if (!result.ok) { setLoading(false); setProjects([]); showToast(result.error ?? "Failed to load projects"); return; }
+      const scope = memberProjectScope(session);
+      const active = ((result.data?.projects ?? []) as Array<{id: string; name: string; status: string}>)
+        .filter(p => p.status === "active" && (scope.mode === "all" || scope.projectIds.includes(p.id)));
+      setProjects(active);
+      setSelProject(active[0]?.id ?? "");
+      setLoading(false);
+      return;
+    }
     if (!client) { setLoading(false); return; }
     const uid = (await client.auth.getUser())?.data?.user?.id;
     if (!uid) { setLoading(false); return; }
@@ -97,6 +109,14 @@ function LabourKioskInner(): JSX.Element {
   const loadProject = useCallback(async () => {
     if (!selProject) return;
     const client = await getClient();
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<{ workers: WorkerRow[]; logs: KioskLog[] }>("site", "kiosk", { projectId: selProject, date: todayISO });
+      if (!res.ok) { setLogs([]); setWorkers([]); setWorkerId(""); showToast(res.error); return; }
+      setWorkers(res.data.workers);
+      setWorkerId(res.data.workers[0]?.id ?? "");
+      setLogs(res.data.logs);
+      return;
+    }
     if (!client) return;
     const [wRes, aRes] = await Promise.all([
       client.from("labour_register").select("id, name, trade").eq("project_id", selProject).order("name", { ascending: true }),
@@ -121,10 +141,20 @@ function LabourKioskInner(): JSX.Element {
   const clockIn = async () => {
     if (!workerId && !name.trim()) { showToast("Pick a worker or enter a name."); return; }
     const client = await getClient();
-    if (!client) return;
-    const uid = (await client.auth.getUser())?.data?.user?.id;
     const sel = workers.find(w => w.id === workerId);
     const attendeeName = sel ? sel.name : name.trim();
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<{ id: string }>("site", "clockIn", {
+        projectId: selProject, workerId: sel?.id, attendeeName, date: todayISO, inTime: nowClock(),
+      });
+      if (!res.ok) { showToast(res.error); return; }
+      setWorkerId(""); setName(""); setTrade("");
+      showToast(`✓ ${attendeeName} clocked in`);
+      void loadProject();
+      return;
+    }
+    if (!client) return;
+    const uid = (await client.auth.getUser())?.data?.user?.id;
     const row = {
       project_id: selProject,
       attendee_kind: sel ? "labour" : "visitor",
@@ -149,15 +179,16 @@ function LabourKioskInner(): JSX.Element {
     const out = nowClock();
     const hours = hoursBetween(row.inTime, out);
     const client = await getClient();
-    if (!client) return;
+    if (!client && !isCloudflareBackendEnabled()) return;
     const res = await clockOutAttendance(client, rowId, out, hours);
     if (!res.ok) { showToast(String(res.error ?? "Clock-out failed")); return; }
-    setLogs(p => p.map(r => r.id === rowId ? { ...r, outTime: out, hours } : r));
+    if (isCloudflareBackendEnabled()) void loadProject();
+    else setLogs(p => p.map(r => r.id === rowId ? { ...r, outTime: out, hours } : r));
     showToast("✓ Clocked out");
   };
 
   if (loading) return <div className="grid place-items-center p-12 bg-ink min-h-screen"><Spinner size={24} /></div>;
-  if (!projects.length) return <div className="min-h-screen bg-ink text-cream grid place-items-center p-10">No active projects.</div>;
+  if (!projects.length) return <div className="min-h-screen bg-ink text-cream grid place-items-center p-10">{toast || "No active projects."}</div>;
 
   return (
     <div className="min-h-screen bg-ink text-cream p-4 md:p-8 flex flex-col">
@@ -178,7 +209,7 @@ function LabourKioskInner(): JSX.Element {
         <div className="bg-ink/40 rounded-3xl p-8 flex flex-col border border-accent/25">
           <h2 className="text-2xl font-semibold mb-6">Clock in</h2>
           {workers.length > 0 && (
-            <Select dark value={workerId} onChange={e => setWorkerId(e.target.value)} options={workers.map(w => ({ value: w.id, label: `${w.name}${w.trade ? ` · ${w.trade}` : ""}` }))} aria-label="Select worker" />
+            <Select dark value={workerId} onChange={e => setWorkerId(e.target.value)} options={[{ value: "", label: "Visitor" }, ...workers.map(w => ({ value: w.id, label: `${w.name}${w.trade ? ` · ${w.trade}` : ""}` }))]} aria-label="Select worker" />
           )}
           {workers.length > 0 && (
             <div className="text-[11px] text-cream/40 mt-1 mb-3">Registered worker — or add a visitor name below.</div>

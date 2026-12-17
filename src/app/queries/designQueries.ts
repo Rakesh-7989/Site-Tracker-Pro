@@ -21,10 +21,12 @@ type DynBuilder = {
 };
 const dynFrom = (client: TypedSupabaseClient, table: string): DynBuilder => (client as unknown as { from: (t: string) => DynBuilder }).from(table);
 async function upd(client: TypedSupabaseClient, table: string, id: string, patch: Record<string, unknown>): Promise<Result<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "upd", { table, id, patch });
   if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await dynFrom(client, table).update(patch).eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
 async function del(client: TypedSupabaseClient, table: string, id: string): Promise<Result<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "del", { table, id });
   if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await dynFrom(client, table).delete().eq("id", id); if (error) return dbe(error); return ok({ ok: true }); } catch (e) { return er(e); }
 }
@@ -57,11 +59,11 @@ export async function listDrawings(client: TypedSupabaseClient, projectId: strin
         id: String(r.id),
         projectId: String(r.project_id ?? projectId),
         title: String(r.title ?? ""),
-        type: String(r.type ?? r.discipline ?? ""),
-        revision: String(r.revision ?? r.drawing_number ?? "Rev A"),
+        type: String(r.drawing_type ?? r.type ?? r.discipline ?? ""),
+        revision: String(r.current_revision ?? r.revision ?? r.drawing_number ?? "Rev A"),
         status: asDw(r.status === "superseded" ? "superseded" : "current"),
         releaseDate: r.release_date != null ? String(r.release_date) : (r.updated_at == null ? null : String(r.updated_at)),
-        storagePath: r.storage_path != null ? String(r.storage_path) : (r.current_file_key == null ? null : String(r.current_file_key)),
+        storagePath: r.storage_path != null ? String(r.storage_path) : (r.current_file_key ? String(r.current_file_key) : null),
         previewUrl: r.preview_url == null ? null : String(r.preview_url),
         designStage: String(r.design_stage ?? "concept"),
         supersededBy: r.superseded_by == null ? null : String(r.superseded_by),
@@ -88,15 +90,7 @@ export async function listDrawings(client: TypedSupabaseClient, projectId: strin
 export async function createDrawing(client: TypedSupabaseClient, input: { projectId: string; title: string; type: string; revision?: string; releasedBy: string }): Promise<Result<{ id: string }>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.createDrawing(input.projectId, {
-        title: input.title,
-        discipline: input.type || "architectural",
-        drawingNumber: input.revision || "Rev A",
-        currentFileKey: `${input.projectId}/pending`,
-        status: "current",
-      });
-      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create drawing" };
-      return ok({ id: String(cf.data.id) });
+      return cloudflareApi.action("design", "createDrawing", input);
     }
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("drawings").insert({ project_id: input.projectId, title: input.title, type: input.type, revision: input.revision || "Rev A", released_by: input.releasedBy }).select("id").single();
@@ -299,19 +293,25 @@ const readPayload = (p: unknown): Pick<Estimate, "baseAmount" | "markupPct" | "o
   };
 };
 
+function mapEstimate(r: Record<string, unknown>): Estimate {
+  return { id: String(r.id), name: String(r.name ?? ""), version: Number(r.version ?? 1), totalAmount: Number(r.total_amount ?? 0), status: asEst(r.status), ...readPayload(r.payload) };
+}
+
 export async function listEstimates(client: TypedSupabaseClient, projectId: string): Promise<Result<Estimate[]>> {
   try {
+    if (isCloudflareBackendEnabled()) {
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("design", "listEstimates", { projectId });
+      return res.ok ? ok(res.data.map(mapEstimate)) : res;
+    }
     if (!client) return ok([]);
     const { data, error } = await client.from("estimate").select("id, name, version, total_amount, status, payload").eq("project_id", projectId).order("version", { ascending: false });
     if (error) return dbe(error);
-    return ok(((data ?? []) as Array<Record<string, unknown>>).map((r: Record<string, unknown>) => {
-      const payload = readPayload(r.payload);
-      return { id: String(r.id), name: String(r.name ?? ""), version: Number(r.version ?? 1), totalAmount: Number(r.total_amount ?? 0), status: asEst(r.status), ...payload };
-    }));
+    return ok(((data ?? []) as Array<Record<string, unknown>>).map(mapEstimate));
   } catch (e) { return er(e); }
 }
 export async function createEstimate(client: TypedSupabaseClient, input: { projectId: string; name: string; totalAmount: number; version?: number; payload?: Record<string, unknown>; createdBy: string }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("design", "createEstimate", input);
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("estimate").insert({ project_id: input.projectId, name: input.name, total_amount: input.totalAmount, version: input.version ?? 1, payload: input.payload ?? {}, created_by: input.createdBy } as never).select("id").single();
     if (error) return dbe(error); return ok({ id: String(data.id) });

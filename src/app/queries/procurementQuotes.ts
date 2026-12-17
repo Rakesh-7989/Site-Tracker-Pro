@@ -244,9 +244,9 @@ export function scoreQuoteAlone(vendorRating?: number): QuoteScore {
 export async function listOrgQuotes(client: any, orgId: string): Promise<Result<ProcurementQuote[]>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.listOrgQuotes(orgId);
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("procurement", "listOrgQuotes", { orgId });
       if (!res.ok) return er(res.error ?? "Failed to load org quotes");
-      return ok(((res.data?.quotes ?? []) as Array<Record<string, unknown>>).map(r => ({
+      return ok(res.data.map(r => ({
         id: String(r.id),
         orgId: String(r.org_id ?? orgId),
         ffeEntryId: r.ffe_entry_id == null ? null : String(r.ffe_entry_id),
@@ -296,9 +296,9 @@ export async function listOrgQuotes(client: any, orgId: string): Promise<Result<
 export async function listProjectQuotes(client: any, projectId: string): Promise<Result<ProcurementQuote[]>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.listProjectQuotes(projectId);
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("procurement", "listProjectQuotes", { projectId });
       if (!res.ok) return er(res.error ?? "Failed to load project quotes");
-      return ok(((res.data?.quotes ?? []) as Array<Record<string, unknown>>).map(r => ({
+      return ok(res.data.map(r => ({
         id: String(r.id),
         orgId: String(r.org_id ?? ""),
         ffeEntryId: r.ffe_entry_id == null ? null : String(r.ffe_entry_id),
@@ -359,23 +359,7 @@ export async function upsertQuote(client: any, input: {
   notes?: string | null;
 }): Promise<Result<{ id: string }>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.upsertOrgQuote(input.orgId, {
-        id: input.id ?? undefined,
-        projectId: input.projectId ?? null,
-        ffeEntryId: input.ffeEntryId ?? null,
-        vendorId: input.vendorId ?? null,
-        itemName: input.itemName ?? null,
-        unitPrice: Math.max(0, Number(input.unitPrice) || 0),
-        qty: Math.max(1, Number(input.qty) || 1),
-        leadDays: input.leadDays ?? null,
-        validUntil: input.validUntil ?? null,
-        status: input.status ?? "requested",
-        notes: input.notes ?? null,
-      });
-      if (!res.ok) return er(res.error ?? "Failed to save quote");
-      return ok({ id: String(res.data?.id ?? "") });
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("procurement", "upsertQuote", input);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const row: Record<string, unknown> = {
       org_id: input.orgId,
@@ -405,6 +389,7 @@ export async function upsertQuote(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function attachQuote(client: any, id: string, projectId: string, ffeEntryId: string, status: QuoteStatus = "received"): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "attachQuote", { id, projectId, ffeEntryId, status });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("procurement_quotes")
       .update({ project_id: projectId, ffe_entry_id: ffeEntryId, status }).eq("id", id);
@@ -416,6 +401,7 @@ export async function attachQuote(client: any, id: string, projectId: string, ff
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setQuoteStatus(client: any, id: string, status: QuoteStatus): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "setQuoteStatus", { id, status });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("procurement_quotes").update({ status }).eq("id", id);
     if (error) return dbe(error);
@@ -426,6 +412,7 @@ export async function setQuoteStatus(client: any, id: string, status: QuoteStatu
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteQuote(client: any, id: string): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deleteQuote", { id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("procurement_quotes").delete().eq("id", id);
     if (error) return dbe(error);
@@ -439,6 +426,7 @@ export interface OrgProjectBrief { id: string; name: string; type: string | null
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listOrgProjects(client: any, orgId: string, types?: readonly string[], scope: MemberProjectScope = { mode: "all" }): Promise<Result<OrgProjectBrief[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<OrgProjectBrief[]>("procurement", "listOrgProjects", { orgId, types, projectIds: scope.mode === "member" ? scope.projectIds : undefined });
     if (!client) return { ok: true, data: [] };
     let q = client.from("projects").select("id, name, type").eq("org_id", orgId);
     if (types && types.length > 0) q = q.in("type", [...types]);

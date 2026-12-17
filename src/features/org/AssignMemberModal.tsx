@@ -92,17 +92,20 @@ export function AssignMemberModal({
       return;
     }
 
-    const idResult = await setIdentityRole(client as TypedSupabaseClient, candidate.profileId, identityRole);
-    if (!idResult.ok) {
-      setError(idResult.error);
-      setBusy(false);
-      return;
+    // D1 stores the identity role on the membership, so assign in a single scoped write.
+    if (!isCloudflareBackendEnabled()) {
+      const idResult = await setIdentityRole(client as TypedSupabaseClient, candidate.profileId, identityRole);
+      if (!idResult.ok) {
+        setError(idResult.error);
+        setBusy(false);
+        return;
+      }
     }
 
     const orgResult = await addOrgMember(client as TypedSupabaseClient, {
       orgId,
       profileId: candidate.profileId,
-      role: orgTierForIdentityRole(identityRole as IdentityRole),
+      role: isCloudflareBackendEnabled() ? identityRole : orgTierForIdentityRole(identityRole as IdentityRole),
     });
     if (!orgResult.ok) {
       setError(orgResult.error);

@@ -9,6 +9,7 @@
  *   - chat_channels & chat_messages
  */
 
+import { channelAccess, chatColumns } from "../actions/communications";
 import { TenantSecurityError, type SecurityContext } from "../middleware/tenant";
 import { assertProjectOwnerOrg, assertProjectReadable } from "./projectAccess";
 
@@ -236,17 +237,19 @@ export class Phase7OperationsRepository {
   async listChatChannels(ctx: SecurityContext) {
     const { results } = await this.db
       .prepare(
-        `SELECT id, org_id, name, description, created_by, is_archived, created_at
+        `SELECT id, org_id, COALESCE(display_name,name) AS name, description, created_by, is_archived, created_at,
+                kind, scope, project_id, visibility
          FROM chat_channels
-         WHERE org_id = ? AND is_archived = 0
+         WHERE org_id = ? AND ${channelAccess}
          ORDER BY name ASC`
       )
-      .bind(ctx.orgId)
+      .bind(ctx.orgId,ctx.userId)
       .all();
     return results || [];
   }
 
   async createChatChannel(ctx: SecurityContext, input: { id: string; name: string; description?: string }) {
+    if (!ctx.isAdmin && !["orgadmin","superadmin","pm","project_admin"].includes(ctx.role)) throw new TenantSecurityError("Channel manager required.");
     const cleanName = input.name.trim();
     if (!cleanName || cleanName.length > 80) {
       throw new Error("Channel name must be 1-80 characters");
@@ -261,10 +264,11 @@ export class Phase7OperationsRepository {
     return { id: input.id, name: cleanName };
   }
 
-  private async assertChannelInOrg(ctx: SecurityContext, channelId: string): Promise<void> {
+  private async assertChannelInOrg(ctx: SecurityContext, channelId: string, writing = false): Promise<void> {
     const ch = await this.db
-      .prepare(`SELECT id FROM chat_channels WHERE id = ? AND org_id = ?`)
-      .bind(channelId, ctx.orgId)
+      .prepare(`SELECT id FROM chat_channels WHERE id = ? AND org_id = ? AND ${channelAccess}
+        AND (?=0 OR is_archived=0)`)
+      .bind(channelId, ctx.orgId,ctx.userId,Number(writing))
       .first<{ id: string }>();
     if (!ch) {
       throw new TenantSecurityError("Forbidden: Chat channel not found or outside tenant scope.");
@@ -275,8 +279,8 @@ export class Phase7OperationsRepository {
     await this.assertChannelInOrg(ctx, channelId);
     const { results } = await this.db
       .prepare(
-        `SELECT id, org_id, channel_id, parent_id, sender_id, sender_name, body, mentions, reply_count, created_at
-         FROM chat_messages
+        `SELECT ${chatColumns},m.org_id
+         FROM chat_messages m
          WHERE org_id = ? AND channel_id = ?
          ORDER BY created_at ASC`
       )
@@ -290,7 +294,7 @@ export class Phase7OperationsRepository {
     channelId: string,
     input: { id: string; body: string; parentId?: string; senderName?: string; mentions?: string[] }
   ) {
-    await this.assertChannelInOrg(ctx, channelId);
+    await this.assertChannelInOrg(ctx, channelId, true);
     const body = input.body.trim();
     if (!body || body.length > 4000) {
       throw new Error("Message body must be 1-4000 characters");
@@ -306,8 +310,8 @@ export class Phase7OperationsRepository {
     }
     await this.db
       .prepare(
-        `INSERT INTO chat_messages (id, org_id, channel_id, parent_id, sender_id, sender_name, body, mentions)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO chat_messages (id, org_id, channel_id, parent_id, sender_id, sender_name, body, mentions, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f','now'))`
       )
       .bind(
         input.id,

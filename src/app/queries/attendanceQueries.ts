@@ -27,24 +27,7 @@ const asKind = (v: unknown): AttendeeKind => (KINDS.includes(v as AttendeeKind) 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listAttendance(client: any, projectId: string): Promise<Result<AttendanceRow[]>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.listAttendance(projectId);
-      if (!res.ok) return { ok: false, error: res.error || "Failed to load attendance" };
-      const rows = (res.data?.records ?? res.data?.attendance ?? []) as Array<Record<string, unknown>>;
-      return {
-        ok: true,
-        data: rows.map(r => ({
-          id: String(r.id),
-          attendeeName: String(r.attendee_name ?? ""),
-          kind: asKind(r.attendee_kind),
-          date: String(r.date ?? ""),
-          status: asStatus(r.status),
-          hours: r.hours == null ? null : Number(r.hours),
-          overtime: r.overtime == null ? null : Number(r.overtime),
-          locationId: r.location_id == null ? null : String(r.location_id),
-        })),
-      };
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<AttendanceRow[]>("site", "listAttendance", { projectId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("attendance")
@@ -75,18 +58,8 @@ export async function createAttendance(
   input: { projectId: string; attendeeName: string; kind: AttendeeKind; status: AttendanceStatus; hours?: number | null; overtime?: number | null; date?: string; recordedBy: string; locationId?: string | null },
 ): Promise<Result<{ id: string }>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.recordAttendance(input.projectId, {
-        attendeeKind: input.kind,
-        attendeeName: input.attendeeName,
-        status: input.status,
-        ...(input.hours != null ? { hours: input.hours } : {}),
-        ...(input.date ? { date: input.date } : {}),
-      });
-      if (!res.ok || !res.data?.id) return { ok: false, error: res.error || "Failed to record attendance" };
-      return { ok: true, data: { id: res.data.id } };
-    }
-    if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("site", "recordAttendance", input);
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("attendance").insert({
       project_id: input.projectId,
       attendee_kind: input.kind,
@@ -105,14 +78,16 @@ export async function createAttendance(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setAttendanceStatus(client: any, id: string, status: AttendanceStatus): Promise<Result<{ ok: true }>> {
-  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "status", { table: "attendance", id, status });
+  if (!client) return { ok: false, error: "Backend not configured." };
   try { const { error } = await client.from("attendance").update({ status }).eq("id", id); if (error) return { ok: false, error: String(error.message ?? error) }; return { ok: true, data: { ok: true } }; }
   catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteAttendance(client: any, id: string): Promise<Result<{ ok: true }>> {
-  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "delete", { table: "attendance", id });
+  if (!client) return { ok: false, error: "Backend not configured." };
   try { const { error } = await client.from("attendance").delete().eq("id", id); if (error) return { ok: false, error: String(error.message ?? error) }; return { ok: true, data: { ok: true } }; }
   catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }
@@ -123,7 +98,8 @@ export async function deleteAttendance(client: any, id: string): Promise<Result<
 // UPDATE (which a non-PM kiosk operator could not run — 42501).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function clockOutAttendance(client: any, id: string, outTime: string, hours: number): Promise<Result<{ ok: true }>> {
-  if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "clockOut", { id, outTime });
+  if (!client) return { ok: false, error: "Backend not configured." };
   try {
     const { error } = await client.rpc("kiosk_clock_out", { p_attendance_id: id, p_out_time: outTime, p_hours: hours });
     if (error) return { ok: false, error: String(error.message ?? error) };

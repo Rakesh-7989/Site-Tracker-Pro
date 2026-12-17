@@ -149,10 +149,10 @@ export function useAuthUser(opts: UseAuthUserOptions = {}): UseAuthUserReturn {
           ? resolveSubdomain(window.location.hostname)?.subdomain ?? null
           : null;
         const preferredOrgId = preferredOrgIdForHost(storedOrgId, subdomain, storageRef.current);
-        const cfSession = toAppAuthSession(me.user, me.organizations ?? [], preferredOrgId);
+        const cfSession = toAppAuthSession(me.user, me.organizations ?? [], preferredOrgId, me);
         setSession(cfSession);
         setStatus("ready");
-        if (cfSession.activeOrgId !== preferredOrgId) {
+        if (cfSession.activeOrgId !== storedOrgId) {
           writeActiveOrgId(cfSession.activeOrgId, storageRef.current);
         }
         return cfSession;

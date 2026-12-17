@@ -6,6 +6,7 @@
  */
 
 import { TenantSecurityError, type SecurityContext } from "../middleware/tenant";
+import { design } from "../actions/design";
 import { assertProjectReadable } from "./projectAccess";
 
 export class PhaseFParityRepository {
@@ -120,62 +121,17 @@ export class PhaseFParityRepository {
   // ── Research Library ────────────────────────────────────────────────────────
 
   async listDocuments(ctx: SecurityContext, orgId: string) {
-    await this.assertOrgReadable(ctx, orgId);
-    const { results } = await this.db
-      .prepare(`SELECT * FROM research_documents WHERE org_id = ? ORDER BY created_at DESC LIMIT 200`)
-      .bind(orgId)
-      .all();
-    return results || [];
+    return design(this.db, ctx, "listDocuments", { orgId, limit: 200 });
   }
 
-  async createDocument(
-    ctx: SecurityContext,
-    orgId: string,
-    input: {
-      id: string;
-      projectId?: string | null;
-      title: string;
-      abstract?: string | null;
-      sourceType: string;
-      sourceUrl?: string | null;
-      documentType: string;
-      category: string;
-      tags?: string[];
-      authors?: string[];
-      publicationYear?: number | null;
-      publisher?: string | null;
-    }
-  ) {
-    await this.assertOrgReadable(ctx, orgId);
-    await this.db
-      .prepare(
-        `INSERT INTO research_documents
-         (id, org_id, project_id, title, abstract, source_type, source_url, document_type, category, tags, authors, publication_year, publisher, status, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`
-      )
-      .bind(
-        input.id,
-        orgId,
-        input.projectId || null,
-        input.title,
-        input.abstract || null,
-        input.sourceType,
-        input.sourceUrl || null,
-        input.documentType,
-        input.category,
-        JSON.stringify(input.tags ?? []),
-        JSON.stringify(input.authors ?? []),
-        input.publicationYear ?? null,
-        input.publisher || null,
-        ctx.userId
-      )
-      .run();
+  async createDocument(ctx: SecurityContext, orgId: string, input: Record<string, unknown>) {
+    const created = await design(this.db, ctx, "createDocument", { ...input, orgId });
+    return (created as { id: string }).id;
   }
 
-  async deleteDocument(ctx: SecurityContext, orgId: string, docId: string): Promise<boolean> {
-    await this.assertOrgReadable(ctx, orgId);
-    const res = await this.db.prepare(`DELETE FROM research_documents WHERE id = ? AND org_id = ?`).bind(docId, orgId).run();
-    return (res.meta.changes ?? 0) > 0;
+  async deleteDocument(ctx: SecurityContext, orgId: string, id: string): Promise<boolean> {
+    await design(this.db, ctx, "deleteDocument", { orgId, id });
+    return true;
   }
 
   async listCollections(ctx: SecurityContext, orgId: string) {
@@ -195,10 +151,9 @@ export class PhaseFParityRepository {
       .run();
   }
 
-  async deleteCollection(ctx: SecurityContext, orgId: string, colId: string): Promise<boolean> {
-    await this.assertOrgReadable(ctx, orgId);
-    const res = await this.db.prepare(`DELETE FROM research_collections WHERE id = ? AND org_id = ?`).bind(colId, orgId).run();
-    return (res.meta.changes ?? 0) > 0;
+  async deleteCollection(ctx: SecurityContext, orgId: string, collectionId: string): Promise<boolean> {
+    await design(this.db, ctx, "deleteCollection", { orgId, id: collectionId });
+    return true;
   }
 
   // ── Mood Boards (Interior) ──────────────────────────────────────────────────

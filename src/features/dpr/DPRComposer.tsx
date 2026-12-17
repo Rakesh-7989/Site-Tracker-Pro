@@ -1,3 +1,5 @@
+import type { TypedSupabaseClient } from "@/lib/supabase/db";
+import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 // SiteTrack Pro — DPR Composer (Phase 7, Sprint 2 demo centerpiece).
 //
 // The Telugu voice → photo → WhatsApp-preview flow a site supervisor uses
@@ -70,9 +72,9 @@ export function DPRComposer(): JSX.Element {
     let cancelled = false;
     void (async () => {
       const client = await getClient();
-      if (!client || !session || !activeOrg?.orgId) return;
+      if ((!client && !isCloudflareBackendEnabled()) || !session || !activeOrg?.orgId) return;
       const scope = memberProjectScope(session);
-      const res = await listProjectsForOrg(client, activeOrg.orgId, scope);
+      const res = await listProjectsForOrg(client as TypedSupabaseClient, activeOrg.orgId, scope);
       if (cancelled || !res.ok) return;
       setProjects((res.data ?? []).map(p => ({ id: p.id, name: p.name })));
     })();
@@ -86,8 +88,8 @@ export function DPRComposer(): JSX.Element {
     setHierarchy(null); setLocationId("");
     void (async () => {
       const client = await getClient();
-      if (!client) return;
-      const res = await loadProjectHierarchy(client, projectId);
+      if (!client && !isCloudflareBackendEnabled()) return;
+      const res = await loadProjectHierarchy(client as TypedSupabaseClient, projectId);
       if (cancelled) return;
       if (res.ok) setHierarchy(res.data);
     })();

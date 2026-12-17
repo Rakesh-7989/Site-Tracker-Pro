@@ -39,11 +39,11 @@ export function vendorOptionGroups(vendors: ReadonlyArray<{ id: string; name: st
 export async function listVendors(client: any, orgId: string): Promise<VResult<Vendor[]>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.listVendors(orgId);
-      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to load vendors" };
+      const cf = await cloudflareApi.action<Record<string, unknown>[]>("procurement", "listVendors", { orgId });
+      if (!cf.ok) return { ok: false, error: cf.error || "Failed to load vendors" };
       return {
         ok: true,
-        data: ((cf.data.vendors ?? []) as Array<Record<string, unknown>>).map(r => ({
+        data: cf.data.map(r => ({
           id: String(r.id),
           name: String(r.name ?? ""),
           category: r.category == null ? null : String(r.category),
@@ -69,20 +69,7 @@ export async function listVendors(client: any, orgId: string): Promise<VResult<V
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createVendor(client: any, input: { orgId: string; name: string; category?: string; contact?: string; phone?: string; gst?: string; rating?: number }): Promise<VResult<{ id: string }>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const cf = await cloudflareApi.createVendor(
-        {
-          name: input.name,
-          category: input.category,
-          contactPerson: input.contact,
-          phone: input.phone,
-          gstin: input.gst,
-        },
-        input.orgId,
-      );
-      if (!cf.ok || !cf.data) return { ok: false, error: cf.error || "Failed to create vendor" };
-      return { ok: true, data: { id: String(cf.data.id) } };
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("procurement", "createVendor", input);
     if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
     const { data, error } = await client.from("vendors").insert({
       org_id: input.orgId, name: input.name, category: input.category || null, contact: input.contact || null,
@@ -95,18 +82,21 @@ export async function createVendor(client: any, input: { orgId: string; name: st
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function setVendorRating(client: any, id: string, rating: number): Promise<VResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "setVendorRating", { id, rating });
   if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from("vendors").update({ rating }).eq("id", id); if (error) return { ok: false, error: String(error.message ?? error) }; return { ok: true, data: { ok: true } }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteVendor(client: any, id: string): Promise<VResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deleteVendor", { id });
   if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try { const { error } = await client.from("vendors").delete().eq("id", id); if (error) return { ok: false, error: String(error.message ?? error) }; return { ok: true, data: { ok: true } }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function updateVendorProfile(client: any, vendorId: string, input: { name?: string; category?: string | null; contact?: string | null; phone?: string | null; gst?: string | null }): Promise<VResult<{ ok: true }>> {
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "updateVendorProfile", { ...input, id: vendorId });
   if (!client) return { ok: false, error: "Not yet supported in Cloudflare mode." };
   try {
     const patch: Record<string, unknown> = {};

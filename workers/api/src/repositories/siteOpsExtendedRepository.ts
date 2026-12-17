@@ -6,8 +6,8 @@
  * Every query verifies project ownership or active cross-org partner membership.
  */
 
-import { TenantSecurityError, type SecurityContext } from "../middleware/tenant";
-import { assertProjectReadable } from "./projectAccess";
+import { assertWriteRole, TenantSecurityError, type SecurityContext } from "../middleware/tenant";
+import { assertProjectOwnerOrg, assertProjectReadable } from "./projectAccess";
 
 export class SiteOpsExtendedRepository {
   constructor(private db: D1Database) {}
@@ -201,6 +201,58 @@ export class SiteOpsExtendedRepository {
   }
 
   // ── Measurement Book (table: measurement_book) ────────────────────────────
+
+  async verifyMeasurement(ctx: SecurityContext, projectId: string, entryId: string) {
+    assertWriteRole(ctx);
+    await assertProjectOwnerOrg(this.db, ctx, projectId);
+    const orgWide = ctx.isAdmin || ["orgadmin", "superadmin"].includes(ctx.role);
+    if (!orgWide) {
+      const assignment = await this.db.prepare(
+        `SELECT role FROM project_members WHERE project_id = ? AND profile_id = ? AND removed_at IS NULL`
+      ).bind(projectId, ctx.userId).first<{ role: string }>();
+      const allowed = ["pm", "project_head", "project_admin"];
+      if (!assignment || !(allowed.includes(ctx.role) || allowed.includes(assignment.role))) {
+        throw new TenantSecurityError("Forbidden: Project management access required.");
+      }
+    }
+    const result = await this.db.prepare(
+      `UPDATE measurement_book SET status = 'verified', verified_by = ?, verified_at = datetime('now')
+       WHERE id = ? AND project_id = ? AND status = 'recorded' AND ra_bill_id IS NULL`
+    ).bind(ctx.userId, entryId, projectId).run();
+    return result.meta.changes === 1;
+  }
+
+  async listUnlinkedMb(ctx: SecurityContext, projectId: string) {
+    await assertProjectOwnerOrg(this.db, ctx, projectId);
+    const { results } = await this.db.prepare(
+      `SELECT id, mb_no, page_no, description, unit, qty, rate, amount, status
+       FROM measurement_book WHERE project_id = ? AND ra_bill_id IS NULL AND status = 'verified' AND amount IS NOT NULL
+       ORDER BY measured_at DESC, created_at DESC LIMIT 200`
+    ).bind(projectId).all();
+    return results;
+  }
+
+  async readRaMeasurements(ctx: SecurityContext, billId: string, totals: boolean) {
+    const bill = await this.db.prepare(
+      `SELECT b.project_id FROM ra_bills b JOIN projects p ON p.id = b.project_id
+       WHERE b.id = ? AND p.org_id = ?`
+    ).bind(billId, ctx.orgId).first<{ project_id: string }>();
+    if (!bill) throw new TenantSecurityError("Forbidden: RA bill outside tenant scope.");
+    // D1 has no composite FK enforcing that the entry and bill share a project.
+    const scope = "FROM measurement_book WHERE project_id = ? AND ra_bill_id = ?";
+    if (totals) {
+      const summary = await this.db.prepare(
+        `SELECT coalesce(sum(qty), 0) AS totalQty, coalesce(sum(amount), 0) AS totalAmount,
+                count(*) AS rowCount ${scope}`
+      ).bind(bill.project_id, billId).first();
+      return { summary };
+    }
+    const { results } = await this.db.prepare(
+      `SELECT id, mb_no, page_no, description, unit, qty, rate, amount, status
+       ${scope} ORDER BY measured_at DESC, created_at DESC`
+    ).bind(bill.project_id, billId).all();
+    return { entries: results };
+  }
 
   async listMeasurementBook(ctx: SecurityContext, projectId: string) {
     await assertProjectReadable(this.db, ctx, projectId);

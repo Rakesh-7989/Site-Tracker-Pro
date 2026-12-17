@@ -19,7 +19,8 @@ export interface OrgBrief { id: string; name: string; }
 type UntypedFrom = { from(table: string): any };
 
 export async function listSupportTickets(client: TypedSupabaseClient): Promise<PResult<Ticket[]>> {
-  if (!client || isCloudflareBackendEnabled()) return { ok: true, data: [] };
+  if (isCloudflareBackendEnabled()) return cloudflareApi.action("platform", "listSupportTickets");
+  if (!client) return { ok: true, data: [] };
   try {
     const { data, error } = await (client as unknown as UntypedFrom).from("support_tickets").select("*").order("created", { ascending: false });
     if (error) return { ok: false, error: String(error.message ?? error) };
@@ -49,9 +50,13 @@ export async function listOrgsBrief(client: TypedSupabaseClient): Promise<PResul
 export async function updateSupportTicket(
   client: TypedSupabaseClient, id: string, updates: Partial<Ticket>,
 ): Promise<PResult<void>> {
-  if (!client || isCloudflareBackendEnabled()) {
-    return { ok: false, error: "Support ticket updates are not yet supported in Cloudflare mode." };
+  if (isCloudflareBackendEnabled()) {
+    const res = await cloudflareApi.action("platform", "updateSupportTicket", {
+      id, status: updates.status, reply: updates.messages?.at(-1)?.text,
+    });
+    return res.ok ? { ok: true, data: undefined } : res;
   }
+  if (!client) return { ok: false, error: "Backend unavailable." };
   try {
     const { error } = await (client as unknown as UntypedFrom).from("support_tickets").update(updates).eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };

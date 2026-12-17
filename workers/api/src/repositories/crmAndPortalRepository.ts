@@ -280,13 +280,21 @@ export class CrmAndPortalRepository {
 
   // ── Client Approvals: Share Links (Owner-org only) ──────────────────────────
 
+  async assertShareManager(ctx: SecurityContext, projectId: string) {
+    assertWriteRole(ctx);
+    await assertProjectOwnerOrg(this.db, ctx, projectId);
+    if (ctx.isAdmin || ctx.role === "orgadmin" || ctx.role === "superadmin") return;
+    const assignment = await this.db.prepare(
+      "SELECT role FROM project_members WHERE project_id=? AND profile_id=? AND removed_at IS NULL"
+    ).bind(projectId, ctx.userId).first<{ role: string }>();
+    const roles = ["pm", "project_admin", "design_head", "consultant_head"];
+    if (!assignment || (!roles.includes(assignment.role) && !roles.includes(ctx.role))) {
+      throw new TenantSecurityError("Forbidden: Project management access required.");
+    }
+  }
+
   async listShareLinks(ctx: SecurityContext, projectId: string) {
-    await assertProjectOwnerOrg(
-      this.db,
-      ctx,
-      projectId,
-      "Forbidden: Share links are restricted to the owner organization."
-    );
+    await this.assertShareManager(ctx, projectId);
     const { results } = await this.db
       .prepare(
         `SELECT id, project_id, token, label, expires_at, allow_download, max_views, views, revoked_at, created_by, created_at
@@ -312,12 +320,7 @@ export class CrmAndPortalRepository {
       maxViews?: number;
     }
   ) {
-    await assertProjectOwnerOrg(
-      this.db,
-      ctx,
-      projectId,
-      "Forbidden: Share links are restricted to the owner organization."
-    );
+    await this.assertShareManager(ctx, projectId);
     await this.db
       .prepare(
         `INSERT INTO share_links (id, project_id, token, label, password_hash, expires_at, allow_download, max_views, created_by)
@@ -349,12 +352,7 @@ export class CrmAndPortalRepository {
       revokedAt?: string | null;
     }
   ): Promise<boolean> {
-    await assertProjectOwnerOrg(
-      this.db,
-      ctx,
-      projectId,
-      "Forbidden: Share links are restricted to the owner organization."
-    );
+    await this.assertShareManager(ctx, projectId);
     const sets: string[] = [];
     const values: unknown[] = [];
 

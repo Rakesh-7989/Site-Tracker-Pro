@@ -57,9 +57,9 @@ export function isFullyDelivered(poAmount: number, receipts: Pick<PoReceipt, "am
 export async function listPoReceipts(client: any, poId: string): Promise<RResult<PoReceipt[]>> {
   try {
     if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.listPoReceiptsByPo(poId);
+      const res = await cloudflareApi.action<Record<string, unknown>[]>("procurement", "listPOReceipts", { poId });
       if (!res.ok) return er(res.error ?? "Failed to load PO receipts");
-      return ok(((res.data?.receipts ?? []) as Array<Record<string, unknown>>).map(r => ({
+      return ok(res.data.map(r => ({
         id: String(r.id),
         poId: String(r.po_id ?? poId),
         receivedDate: r.received_date == null ? "" : String(r.received_date).slice(0, 10),
@@ -101,16 +101,7 @@ export async function addPoReceipt(client: any, input: {
   notes?: string | null;
 }): Promise<RResult<{ id: string }>> {
   try {
-    if (isCloudflareBackendEnabled()) {
-      const res = await cloudflareApi.addPoReceiptByPo(input.poId, {
-        receivedDate: input.receivedDate,
-        qty: Math.max(1, Number(input.qty) || 1),
-        unitPrice: Math.max(0, Number(input.unitPrice) || 0),
-        notes: input.notes ?? null,
-      });
-      if (!res.ok) return er(res.error ?? "Failed to create PO receipt");
-      return ok({ id: String(res.data?.id ?? "") });
-    }
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("procurement", "createPOReceipt", input);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const qty = Math.max(1, Number(input.qty) || 1);
     const unitPrice = Math.max(0, Number(input.unitPrice) || 0);
@@ -130,6 +121,7 @@ export async function addPoReceipt(client: any, input: {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deletePoReceipt(client: any, id: string): Promise<RResult<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("procurement", "deletePoReceipt", { id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("po_receipts").delete().eq("id", id);
     if (error) return dbe(error);

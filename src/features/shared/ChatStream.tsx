@@ -97,7 +97,7 @@ export function ChatStream({ channel, mentionCandidates, highlightMessageId }: C
     if (!session || loadingMsgs) return;
     const clientPromise = getClient();
     void clientPromise.then(client => {
-      if (client) void markChannelRead(client, channel.id, session.user.id);
+      if (client || isCloudflareBackendEnabled()) void markChannelRead(client, channel.id, session.user.id);
     });
   }, [channel.id, session, loadingMsgs]);
 

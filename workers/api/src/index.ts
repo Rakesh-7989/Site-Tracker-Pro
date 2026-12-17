@@ -53,6 +53,19 @@ import {
   type SpatialLevel,
 } from "./repositories/phase8SiteControlsRepository";
 
+import { admin, platform, subdomain, staffJoin, orgJoin, orgInvite } from "./actions/admin";
+import { finance, publicFinance } from "./actions/finance";
+import { reviews, publicReviews } from "./actions/reviews";
+import { site } from "./actions/site";
+import { procurement } from "./actions/procurement";
+import { design } from "./actions/design";
+import { communications, requireDigestAccess } from "./actions/communications";
+
+type ActionHandler = (db: D1Database, ctx: SecurityContext, verb: string, input: Record<string, unknown>, env: Env) => Promise<unknown>;
+const tenantActions: Record<string, ActionHandler> = { admin, finance, site, procurement, reviews, design, communications };
+type PublicHandler = (db: D1Database, verb: string, input: Record<string, unknown>, env: Env) => Promise<unknown>;
+const publicActions: Record<string, PublicHandler> = { subdomain, staffJoin, orgJoin, publicReviews, publicFinance };
+
 export interface Env {
   DB: D1Database;
   STORAGE: R2Bucket;
@@ -339,14 +352,14 @@ export default {
       }
 
       const user = await env.DB.prepare(
-        `SELECT id, email, full_name, phone, is_platform_admin FROM users WHERE id = ?`
+        `SELECT id, email, full_name, phone, is_platform_admin, staff_tier FROM users WHERE id = ?`
       )
         .bind(claims.sub)
         .first();
 
       if (!user) return json({ ok: false, error: "User not found" }, 404);
 
-      const [orgs, projectMemberships, capabilityOverrides] = await Promise.all([
+      const [orgs, projectMemberships, capabilityOverrides, staffAreas] = await Promise.all([
         env.DB.prepare(
           `SELECT o.id, o.slug, o.name, o.plan, om.role, om.is_admin
            FROM organizations o
@@ -370,11 +383,14 @@ export default {
         )
           .bind(claims.sub)
           .all(),
+        user.is_platform_admin
+          ? env.DB.prepare("SELECT area FROM staff_area_grants WHERE staff_id=? ORDER BY area").bind(claims.sub).all<{area:string}>()
+          : null,
       ]);
 
       return json({
         ok: true,
-        user,
+        user: { ...user, staff_areas: staffAreas?.results.map(row => row.area) },
         organizations: orgs.results || [],
         projectMemberships: projectMemberships.results || [],
         capabilityOverrides: capabilityOverrides.results || [],
@@ -936,7 +952,8 @@ export default {
     // ── TENANT-SCOPED DOMAIN ROUTES (PROJECTS, SITE OPS, FINANCE) ────────────
 
     async function requireTenantContext(
-      overrideOrgId?: string
+      overrideOrgId?: string,
+      allowReadOnly = false,
     ): Promise<{ ctx: SecurityContext } | { errorResponse: Response }> {
       const auth = await authenticateRequest(request);
       if (!auth) {
@@ -951,7 +968,7 @@ export default {
         const allowViewerWrite =
           request.method === "POST" &&
           /^\/api\/projects\/[^/]+\/access-requests$/.test(url.pathname);
-        if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS" && !allowViewerWrite) {
+        if (request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS" && !allowViewerWrite && !allowReadOnly) {
           assertWriteRole(ctx);
         }
         return { ctx };
@@ -960,6 +977,44 @@ export default {
           return { errorResponse: json({ ok: false, error: err.message }, 403) };
         }
         throw err;
+      }
+    }
+
+    // Explicit domain handlers keep SQL, authorization and data shaping on the Worker.
+    const route = /^\/api\/actions\/([a-zA-Z]+)\/([a-zA-Z][a-zA-Z0-9_-]{0,79})$/.exec(url.pathname);
+    if (route) {
+      if (request.method !== "POST") return json({ ok: false, error: "POST required" }, 405);
+      const [, domain, verb] = route;
+      const input = await parseJsonBody<Record<string, unknown>>(request);
+      if (!input || typeof input !== "object" || Array.isArray(input)) return json({ ok: false, error: "Invalid input" }, 400);
+      try {
+        let data: unknown;
+        if (Object.hasOwn(publicActions, domain)) {
+          if (!env.CACHE) return json({ ok: false, error: "Public service unavailable" }, 503);
+          const rate = await checkAuthRateLimit(env.CACHE, `action:${domain}:${clientIp}`, ["staffJoin", "orgJoin"].includes(domain) ? 8 : 40, 60);
+          if (!rate.allowed) return json({ ok: false, error: "Too many requests" }, 429);
+          data = await publicActions[domain](env.DB, verb, input, env);
+        } else if (domain === "platform" || domain === "orgInvite") {
+          const auth = await authenticateRequest(request);
+          if (!auth) return json({ ok: false, error: "authentication required" }, 401);
+          data = domain === "orgInvite"
+            ? await orgInvite(env.DB, auth.sub, verb, input)
+            : await platform(env.DB, auth.sub, verb, input, env);
+        } else if (Object.hasOwn(tenantActions, domain)) {
+          const clientReview = domain === "reviews" && ["approveDrawing", "rejectDrawing", "addDrawingComment"].includes(verb);
+          const resolved = await requireTenantContext(undefined, /^(list|get|fetch)[A-Z]/.test(verb) || clientReview || (domain === "design" && verb === "searchDocuments"));
+          if ("errorResponse" in resolved) return resolved.errorResponse;
+          data = await tenantActions[domain](env.DB, resolved.ctx, verb, input, env);
+        } else {
+          return json({ ok: false, error: "Unknown domain" }, 404);
+        }
+        return json({ ok: true, data: data ?? null }, 200, { "Cache-Control": "no-store" });
+      } catch (e) {
+        if (e instanceof TenantSecurityError) return json({ ok: false, error: e.message }, 403);
+        if (e instanceof Error && e.constructor === Error && !/D1_|SQLITE|constraint failed|no such |syntax error/i.test(e.message)) {
+          return json({ ok: false, error: e.message }, 400);
+        }
+        return json({ ok: false, error: "Operation failed" }, 500);
       }
     }
 
@@ -1279,7 +1334,10 @@ export default {
       try {
         const ctx = await assertTenantContext(env.DB, auth.sub, orgMembersMatch[1]);
         const { results } = await env.DB.prepare(
-          `SELECT om.org_id, om.profile_id, om.role, om.is_admin, om.status, u.email, u.full_name
+          `SELECT om.org_id, om.profile_id, om.role, om.is_admin, om.status, u.email, u.full_name, om.joined_at, om.removed_at,
+             (SELECT json_group_array(r.label) FROM org_member_roles a JOIN org_roles r
+              ON r.id=a.org_role_id AND r.org_id=a.org_id
+              WHERE a.org_id=om.org_id AND a.profile_id=om.profile_id AND a.removed_at IS NULL) custom_roles
            FROM org_members om
            JOIN users u ON u.id = om.profile_id
            WHERE om.org_id = ? AND om.status != 'removed'
@@ -1287,7 +1345,7 @@ export default {
         )
           .bind(ctx.orgId)
           .all();
-        return json({ ok: true, members: results || [] });
+        return json({ ok: true, members: results.map(r => ({ ...r, custom_roles: JSON.parse(String(r.custom_roles || "[]")) })) });
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
@@ -1415,6 +1473,20 @@ export default {
       } catch (err) {
         if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
         return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+    }
+
+    const raMeasurements = url.pathname.match(/^\/api\/ra-bills\/([^/]+)\/measurement-book(\/summary)?$/);
+    if (raMeasurements && request.method === "GET") {
+      const resolved = await requireTenantContext();
+      if ("errorResponse" in resolved) return resolved.errorResponse;
+      try {
+        const repo = new SiteOpsExtendedRepository(env.DB);
+        const result = await repo.readRaMeasurements(resolved.ctx, raMeasurements[1], Boolean(raMeasurements[2]));
+        return json({ ok: true, ...result });
+      } catch (err) {
+        if (err instanceof TenantSecurityError) return json({ ok: false, error: err.message }, 403);
+        return json({ ok: false, error: "Failed to load RA measurements" }, 500);
       }
     }
 
@@ -1649,7 +1721,19 @@ export default {
         }
 
         if (subresource === "measurement-book") {
+          if (request.method === "PATCH" && itemId) {
+            const body = await request.json().catch(() => null) as { status?: unknown } | null;
+            if (body?.status !== "verified") {
+              return json({ ok: false, error: "Only verification is supported." }, 400);
+            }
+            const updated = await siteOpsExtended.verifyMeasurement(ctx, projectId, itemId);
+            if (!updated) return json({ ok: false, error: "Entry unavailable or no longer recorded." }, 409);
+            return json({ ok: true, updated });
+          }
           if (request.method === "GET") {
+            if (itemId === "unlinked") {
+              return json({ ok: true, entries: await siteOpsExtended.listUnlinkedMb(ctx, projectId) });
+            }
             return json({ ok: true, entries: await siteOpsExtended.listMeasurementBook(ctx, projectId) });
           }
           if (request.method === "POST") {
@@ -2177,12 +2261,13 @@ export default {
             return json({ ok: true, raBills: await sc8.listRaBills(ctx, projectId) });
           }
           if (!billId && request.method === "POST") {
-            const body = (await request.json()) as { no?: string; subcontractor?: string; scope?: string; billAmount?: number; cumulative?: number; retentionPct?: number; billDate?: string };
+            const body = (await request.json()) as { no?: string; subcontractor?: string; scope?: string; billAmount?: number; cumulative?: number; retentionPct?: number; mbIds?: string[]; billDate?: string };
             if (!body.no || typeof body.billAmount !== "number") {
               return json({ ok: false, error: "no and billAmount required" }, 400);
             }
             const created = await sc8.createRaBill(ctx, projectId, {
               id: `ra_${crypto.randomUUID()}`,
+              mbIds: body.mbIds,
               no: body.no,
               subcontractor: body.subcontractor,
               scope: body.scope,
@@ -2191,6 +2276,7 @@ export default {
               retentionPct: body.retentionPct,
               billDate: body.billDate,
             });
+            if ("error" in created) return json({ ok: false, error: created.error }, created.status);
             return json({ ok: true, ...created }, 201);
           }
           if (billId && request.method === "PATCH") {
@@ -2925,6 +3011,7 @@ export default {
           return json({ ok: true, events: await phaseD.listOrgDownloadEvents(ctx, orgId, limit) });
         }
         if (kind === "digest-subscriptions" && request.method === "GET") {
+          requireDigestAccess(ctx);
           return json({ ok: true, subscriptions: await phaseD.listDigestSubscriptions(ctx, orgId) });
         }
         if (kind === "custom-roles") {
@@ -3192,9 +3279,8 @@ export default {
               authors?: string[]; publicationYear?: number | null; publisher?: string | null;
             };
             if (!body.title) return json({ ok: false, error: "title is required" }, 400);
-            const id = `rdoc_${crypto.randomUUID()}`;
-            await phaseF.createDocument(ctx, orgId, {
-              id, projectId: body.projectId, title: body.title, abstract: body.abstract,
+            const id = await phaseF.createDocument(ctx, orgId, {
+              projectId: body.projectId, title: body.title, abstract: body.abstract,
               sourceType: body.sourceType || "other", sourceUrl: body.sourceUrl,
               documentType: body.documentType || "pdf", category: body.category || "other",
               tags: body.tags, authors: body.authors, publicationYear: body.publicationYear, publisher: body.publisher,

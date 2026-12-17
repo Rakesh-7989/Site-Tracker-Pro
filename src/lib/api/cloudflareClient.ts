@@ -5,6 +5,7 @@
  * (Auth, D1, R2 Storage, Razorpay) with seamless fallback support.
  */
 
+import { readActiveOrgId } from "@/auth/activeOrgStore";
 import { isIdentityRole, isProjectTierRole, isProjectType, type IdentityRole, type ProjectTierRole, type ProjectType } from "@/auth/roles";
 import { isCapability, type Capability } from "@/auth/capabilities";
 import { isCompanySegment } from "@/auth/segmentConfig";
@@ -45,6 +46,8 @@ export interface CfUserPayload {
   fullName?: string;
   full_name?: string;
   is_platform_admin?: number | boolean;
+  staff_tier?: string | null;
+  staff_areas?: string[];
 }
 
 export interface CfOrgPayload {
@@ -73,6 +76,7 @@ export interface CfCapabilityOverridePayload {
   role?: string;
   capability?: string;
   granted?: boolean | number;
+  mode?: "grant" | "revoke";
 }
 
 export interface AuthSession {
@@ -313,7 +317,7 @@ export function toAppAuthSession(
     .map((co) => ({
       role: isIdentityRole(co.role) ? co.role : identityRole,
       capability: co.capability,
-      mode: (co.granted === undefined ? true : Boolean(co.granted)) ? "grant" : "revoke",
+      mode: co.mode ?? (co.granted ? "grant" : "revoke"),
       orgId: co.orgId !== undefined ? co.orgId : (co.org_id !== undefined ? co.org_id : null),
     }));
 
@@ -325,7 +329,8 @@ export function toAppAuthSession(
       name: user.fullName || user.full_name || user.email.split("@")[0] || "User",
       avatarUrl: null,
       isStaff,
-      staffTier: isStaff ? "owner" : null,
+      staffTier: isStaff ? (user.staff_tier === "owner" || user.staff_tier === "head" ? user.staff_tier : "member") : null,
+      staffAreas: isStaff ? user.staff_areas : undefined,
       profileCompleted: true,
       mustChangePassword: false,
     },
@@ -421,7 +426,8 @@ async function cfRequest<T>(
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
   };
-  if (options.orgId) headers["X-Org-Id"] = options.orgId;
+  const orgId = options.orgId || readActiveOrgId();
+  if (orgId) headers["X-Org-Id"] = orgId;
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
 
   try {
@@ -440,7 +446,35 @@ async function cfRequest<T>(
   }
 }
 
+type ActionDomain = "finance" | "design" | "procurement" | "admin" | "site" | "reviews" | "communications" | "platform" | "orgInvite" | "orgJoin" | "staffJoin" | "subdomain" | "publicReviews" | "publicFinance";
+type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
+
+async function action<T>(
+  domain: ActionDomain, verb: string, input: object = {}, orgId?: string,
+): Promise<ActionResult<T>> {
+  const path = `/actions/${domain}/${encodeURIComponent(verb)}`;
+  if (["publicReviews", "publicFinance", "subdomain", "staffJoin", "orgJoin"].includes(domain)) {
+    try {
+      const res = await fetch(API_BASE + path, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+      });
+      const result = await res.json() as ActionResult<T>;
+      if (!res.ok || !result.ok) return { ok: false, error: result.ok ? `HTTP ${res.status}` : result.error };
+      return result;
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "Network error" };
+    }
+  }
+  const target = orgId ?? ("orgId" in input && typeof input.orgId === "string" ? input.orgId : undefined);
+  const res = await cfRequest<{ data: T }>(path, { method: "POST", body: input, orgId: target });
+  if (!res.ok || !res.data) return { ok: false, error: res.error ?? "Operation failed" };
+  return { ok: true, data: res.data.data };
+}
+
 export const cloudflareApi = {
+  action,
+  publicReviews: <T>(verb: string, input: object) => action<T>("publicReviews", verb, input),
+  publicFinance: <T>(verb: string, input: object) => action<T>("publicFinance", verb, input),
   listProjects: (orgId?: string) => cfRequest<{ projects: unknown[] }>("/projects", { orgId }),
   createProject: (input: { name: string; type?: string; budget?: number }, orgId?: string) =>
     cfRequest<{ id: string }>("/projects", { method: "POST", orgId, body: input }),
@@ -488,6 +522,15 @@ export const cloudflareApi = {
   createPunchItem: (projectId: string, input: { location: string; defect: string; trade?: string; severity?: string; unitId?: string; assignedTo?: string; dueDate?: string }, orgId?: string) =>
     cfRequest<{ id: string }>(`/projects/${projectId}/punch`, { method: "POST", orgId, body: input }),
 
+  verifyMeasurement: (projectId: string, entryId: string) =>
+    cfRequest<{ updated: boolean }>(`/projects/${encodeURIComponent(projectId)}/measurement-book/${encodeURIComponent(entryId)}`,
+      { method: "PATCH", body: { status: "verified" } }),
+  listUnlinkedMb: (projectId: string) =>
+    cfRequest<{ entries: Record<string, unknown>[] }>(`/projects/${encodeURIComponent(projectId)}/measurement-book/unlinked`),
+  listMbForRa: (billId: string) =>
+    cfRequest<{ entries: Record<string, unknown>[] }>(`/ra-bills/${encodeURIComponent(billId)}/measurement-book`),
+  sumMbForRa: (billId: string) =>
+    cfRequest<{ summary: { totalQty: number; totalAmount: number; rowCount: number } }>(`/ra-bills/${encodeURIComponent(billId)}/measurement-book/summary`),
   listMeasurementBook: (projectId: string, orgId?: string) =>
     cfRequest<{ entries: unknown[] }>(`/projects/${projectId}/measurement-book`, { orgId }),
   createMeasurementBookEntry: (projectId: string, input: { mbNo: string; pageNo?: number; boqItemId?: string; description: string; location?: string; blockId?: string; floorId?: string; unit?: string; length?: number; breadth?: number; depth?: number; qty: number; rate?: number; notes?: string }, orgId?: string) =>
@@ -634,7 +677,7 @@ export const cloudflareApi = {
 
   listRaBills: (projectId: string, orgId?: string) =>
     cfRequest<{ raBills: unknown[] }>(`/projects/${projectId}/ra-bills`, { orgId }),
-  createRaBill: (projectId: string, input: { no: string; subcontractor?: string; scope?: string; billAmount: number; cumulative?: number; retentionPct?: number; billDate?: string }, orgId?: string) =>
+  createRaBill: (projectId: string, input: { no: string; subcontractor?: string; scope?: string; billAmount: number; cumulative?: number; retentionPct?: number; mbIds?: string[]; billDate?: string }, orgId?: string) =>
     cfRequest<{ id: string }>(`/projects/${projectId}/ra-bills`, { method: "POST", orgId, body: input }),
   updateRaBillStatus: (projectId: string, billId: string, input: { status: string; paidAmount?: number }, orgId?: string) =>
     cfRequest<{ updated: boolean }>(`/projects/${projectId}/ra-bills/${billId}`, { method: "PATCH", orgId, body: input }),

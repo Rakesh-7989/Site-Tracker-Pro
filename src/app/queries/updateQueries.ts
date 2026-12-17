@@ -1,3 +1,5 @@
+import { cloudflareApi, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+
 // SiteTrack Pro — site-update (daily diary) queries (v3 port, Batch 1).
 // DB-wired to `site_updates`.
 
@@ -15,6 +17,7 @@ export type UQResult<T> = { ok: true; data: T } | { ok: false; error: string };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listUpdates(client: any, projectId: string): Promise<UQResult<SiteUpdate[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<SiteUpdate[]>("site", "listUpdates", { projectId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client
       .from("site_updates")
@@ -46,7 +49,8 @@ export async function createUpdate(
   input: { projectId: string; authorId: string; notes: string; weather?: string; workersCount?: number | null },
 ): Promise<UQResult<{ id: string }>> {
   try {
-    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ id: string }>("site", "createUpdate", input);
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.from("site_updates").insert({
       project_id: input.projectId,
       author_id: input.authorId,
@@ -64,7 +68,8 @@ export async function createUpdate(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteUpdate(client: any, id: string): Promise<UQResult<{ ok: true }>> {
   try {
-    if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action<{ ok: true }>("site", "deleteUpdate", { id });
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { error } = await client.from("site_updates").delete().eq("id", id);
     if (error) return { ok: false, error: String(error.message ?? error) };
     return { ok: true, data: { ok: true } };

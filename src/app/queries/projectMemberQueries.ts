@@ -39,9 +39,10 @@ export async function listAvailableOrgMembers(
       const res = await cloudflareApi.listOrgMembers(orgId);
       if (!res.ok || !res.data) return { ok: false, error: res.error ?? "Failed to list org members" };
       const rows = ((res.data.members ?? []) as Array<Record<string, unknown>>)
+        .filter(r => r.status === "active" && !r.removed_at)
         .map(r => ({
           profileId: String(r.user_id ?? r.profile_id ?? r.id ?? ""),
-          name: String(r.name ?? "Member"),
+          name: String(r.full_name ?? r.name ?? "Member"),
           identityRole: String(r.role ?? r.identity_role ?? ""),
         }))
         .filter(r => r.profileId && !excludeProfileIds.includes(r.profileId));
@@ -54,7 +55,7 @@ export async function listAvailableOrgMembers(
       .filter(r => !excludeProfileIds.includes(String(r.profile_id)))
       .map(r => ({
         profileId: String(r.profile_id),
-        name: String(r.name ?? "Member"),
+        name: String(r.full_name ?? r.name ?? "Member"),
         identityRole: String(r.identity_role ?? ""),
       }));
     return { ok: true, data: rows };

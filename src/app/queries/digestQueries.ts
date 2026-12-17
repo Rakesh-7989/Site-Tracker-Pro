@@ -36,6 +36,7 @@ export async function listDigestSubscriptions(client: any, orgId: string): Promi
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function createDigestSubscription(client: any, input: { orgId: string; projectId?: string; promoterPhoneE164: string; promoterName?: string; language?: DigestLang; hourLocal?: number }): Promise<Result<{ id: string }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "createDigestSubscription", input);
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { data, error } = await client.rpc("subscribe_to_daily_digest", {
       p_project_id: input.projectId ?? null, p_promoter_phone_e164: input.promoterPhoneE164, p_promoter_name: input.promoterName || null, p_language: input.language || "en", p_hour_local: input.hourLocal ?? 7,
@@ -47,6 +48,7 @@ export async function createDigestSubscription(client: any, input: { orgId: stri
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function updateDigestSubscription(client: any, id: string, patch: { status?: DigestStatus; language?: DigestLang; hourLocal?: number; promoterName?: string }): Promise<Result<{ ok: true }>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "updateDigestSubscription", { ...patch, id });
     if (!client) return { ok: false, error: "This action is being migrated to Cloudflare." };
     const { error } = await client.from("digest_subscriptions").update(patch).eq("id", id);
     if (error) return dbErr(error); return ok({ ok: true });
@@ -59,6 +61,7 @@ export interface DigestDispatch { id: string; sentForDate: string; dispatchedAt:
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function listDigestDispatches(client: any, subscriptionId: string): Promise<Result<DigestDispatch[]>> {
   try {
+    if (isCloudflareBackendEnabled()) return cloudflareApi.action("communications", "listDigestDispatches", { subscriptionId });
     if (!client) return { ok: true, data: [] };
     const { data, error } = await client.from("digest_dispatches").select("id, sent_for_date, dispatched_at, outcome, meta_message_id, failure_reason").eq("subscription_id", subscriptionId).order("sent_for_date", { ascending: false }).limit(30);
     if (error) return dbErr(error);
