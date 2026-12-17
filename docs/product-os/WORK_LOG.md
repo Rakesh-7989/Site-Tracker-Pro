@@ -58,13 +58,14 @@
 - vitest / smoke / build: pending
 
 ### Founder decisions required
-- **Merge `dot/phase0-reconcile-main-prod` → prod** (production deployment approval required per your authority table)
-- Merge/push pending Cashfree removal (mig 267 + live EF/secret cleanup) — production deployment approval
+- ✅ Merge `dot/phase0-reconcile-main-prod` → prod — DONE (PR #84 squashed, live 200)
+- ✅ Fast-forward main → prod — DONE (PR #77 squashed, force-pushed main)
+- ✅ **BL-001: Cashfree live cleanup — DONE** (live probe via Management API: zero CASHFREE_* secrets, zero cashfree-plan-link/cashfree-webhook EFs deployed; repo already clean)
 - `*.sitetrackpro.in` wildcard CNAME → Vercel (B6 subdomains)
 - WhatsApp/Twilio/push keys, mobile `.aab`, AI keys, cloudflare cutover, restore drill, Sentry DSN, UptimeRobot
 
 ### Next module
-- Continue Phase 0: open PRs, migration checks, ongoing work inspection → module inventory vs. 35 STP workstreams → prioritized rebuild backlog → isolated incremental development.
+- Phase 0 complete. Moving to Phase 1 rebuild from MASTER_BACKLOG.md (P0: BL-003 token verification, then P1 items).
 
 ---
 
