@@ -197,12 +197,21 @@ export default {
           fullName?: string;
           orgName?: string;
           orgSlug?: string;
+          consentVersion?: string;
           orgType?: string;
         }>(request);
         if (!body) return json({ ok: false, error: "Invalid JSON body" }, 400);
 
         if (!body.email || !body.password || !body.orgName || !body.orgSlug) {
           return json({ ok: false, error: "Missing required fields" }, 400);
+        }
+
+        if (typeof body.email !== "string" || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email.trim()) ||
+            typeof body.password !== "string" || body.password.length < 8 ||
+            typeof body.orgName !== "string" || !body.orgName.trim() ||
+            typeof body.orgSlug !== "string" || !body.orgSlug.trim() ||
+            (body.consentVersion !== undefined && typeof body.consentVersion !== "string")) {
+          return json({ ok: false, error: "Invalid registration details" }, 400);
         }
 
         const userId = `usr_${crypto.randomUUID()}`;
@@ -214,6 +223,10 @@ export default {
           env.DB.prepare(
             `INSERT INTO users (id, email, password_hash, full_name) VALUES (?, ?, ?, ?)`
           ).bind(userId, body.email.toLowerCase().trim(), pwdHash, body.fullName || ""),
+          env.DB.prepare(
+            `INSERT INTO profiles (id, name, company, consent_version, consent_updated_at)
+             VALUES (?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL ELSE datetime('now') END)`
+          ).bind(userId, body.fullName || "", body.orgName.trim(), body.consentVersion || null, body.consentVersion || null),
           env.DB.prepare(
             `INSERT INTO organizations (id, slug, name, org_type) VALUES (?, ?, ?, ?)`
           ).bind(orgId, body.orgSlug.toLowerCase().trim(), body.orgName.trim(), body.orgType || "builder"),
@@ -241,7 +254,10 @@ export default {
           201
         );
       } catch (err) {
-        return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+        if (/UNIQUE constraint failed/i.test(String(err))) {
+          return json({ ok: false, error: "Could not create this account. Try signing in or resetting your password." }, 409);
+        }
+        return json({ ok: false, error: "Registration failed. Please try again later." }, 500);
       }
     }
 

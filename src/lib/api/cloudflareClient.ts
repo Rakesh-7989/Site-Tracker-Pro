@@ -146,6 +146,7 @@ export const cloudflareAuth = {
     fullName?: string;
     orgName: string;
     orgSlug: string;
+    consentVersion?: string;
     orgType?: string;
   }): Promise<{ ok: boolean; session?: AuthSession; error?: string }> {
     try {
@@ -154,6 +155,9 @@ export const cloudflareAuth = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       });
+      if (res.headers.get("content-type")?.includes("text/html")) {
+        return { ok: false, error: "Registration service is unavailable. Please try again later." };
+      }
       const data = (await res.json()) as {
         ok: boolean;
         token?: string;
@@ -161,7 +165,7 @@ export const cloudflareAuth = {
         organization?: { id: string; slug: string; name: string };
         error?: string;
       };
-      if (!res.ok || !data.ok || !data.token) {
+      if (!res.ok || !data.ok || !data.token || !data.user?.id) {
         return { ok: false, error: data.error || "Registration failed" };
       }
 

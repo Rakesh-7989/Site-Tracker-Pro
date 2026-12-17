@@ -75,7 +75,7 @@ export function OrgRegisterView(): JSX.Element {
     });
     setBusy(false);
     if (res.ok) {
-      // Carry the pending address — /verify-email has no session to read yet.
+      if (res.signedIn) return setRedirect("/dashboard");
       setRedirect(`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`);
     } else {
       setError(res.error || "Registration failed");

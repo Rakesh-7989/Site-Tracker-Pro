@@ -1,3 +1,4 @@
+import { registerOrg } from "@/app/queries/orgRegisterQueries";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryStorage, writeActiveOrgId } from "@/auth/activeOrgStore";
 import { CF_AUTH_EVENT, cloudflareAuth, toAppAuthSession } from "@/lib/api/cloudflareClient";
@@ -220,5 +221,29 @@ describe("Cloudflare through the shared auth API", () => {
     const offline = { state: "offline", detail: "cloudflare health check failed" };
     expect(await auth.probeConnection()).toEqual(offline);
     expect(await auth.probeConnection()).toEqual(offline);
+  });
+});
+
+describe("Cloudflare workspace signup", () => {
+  const input = { ...credentials, firmName: "South", contactName: "Anu", consentVersion: "2026-06-06" };
+
+  it("uses the Worker session instead of waiting for verification email", async () => {
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "cloudflare");
+    reply({ ok: true, token: "session", user, organization }, 201);
+    expect(await registerOrg(input)).toEqual({ ok: true, orgId: organization.id, signedIn: true, emailSent: false });
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body).toEqual({
+      ...credentials, fullName: "Anu", orgName: "South", orgSlug: expect.stringMatching(/^workspace-/),
+      consentVersion: input.consentVersion,
+    });
+    expectPublicPost("auth/register", body);
+    expect(cloudflareAuth.getToken()).toBe("session");
+  });
+
+  it("handles a missing API route without treating SPA HTML as a session", async () => {
+    vi.stubEnv("VITE_BACKEND_PROVIDER", "cloudflare");
+    fetchMock.mockResolvedValueOnce(new Response("<html>", { headers: { "Content-Type": "text/html" } }));
+    expect(await registerOrg(input)).toMatchObject({ ok: false, error: expect.stringContaining("unavailable") });
+    expect(cloudflareAuth.getToken()).toBeNull();
   });
 });

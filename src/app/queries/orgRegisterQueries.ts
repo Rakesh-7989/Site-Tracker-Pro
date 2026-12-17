@@ -3,7 +3,7 @@
 import type { CompanySegment } from "@/auth";
 import type { BillingPeriod } from "@/features/marketing/plans";
 import type { TypedSupabaseClient } from "@/lib/supabase/db";
-import { isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
+import { cloudflareAuth, isCloudflareBackendEnabled } from "@/lib/api/cloudflareClient";
 import { getSupabaseClient } from "../../lib/supabase/supabase";
 
 export type RegisterPlan = "basic" | "pro" | "business";
@@ -24,7 +24,7 @@ export interface RegisterInput {
   website?: string;
 }
 export type RegisterResult =
-  | { ok: true; orgId: string; emailSent: boolean; plan?: RegisterPlan; trialEndsAt?: string }
+  | { ok: true; orgId: string; emailSent: boolean; signedIn?: boolean; plan?: RegisterPlan; trialEndsAt?: string }
   | { ok: false; error: string };
 
 async function getClient(): Promise<TypedSupabaseClient | null> {
@@ -36,19 +36,24 @@ export async function registerOrg(
   injectedClient?: TypedSupabaseClient,
 ): Promise<RegisterResult> {
   try {
-     
     if (!injectedClient && isCloudflareBackendEnabled()) {
-      return { ok: false, error: "Self-service registration is not available in Cloudflare mode." };
+      if (input.website) return { ok: false, error: "Invalid registration." };
+      const result = await cloudflareAuth.register({
+        email: input.email.trim().toLowerCase(),
+        password: input.password,
+        fullName: input.contactName.trim(),
+        orgName: input.firmName.trim(),
+        orgSlug: "workspace-" + crypto.randomUUID(),
+        consentVersion: input.consentVersion,
+      });
+      const orgId = result.session?.organizations[0]?.id;
+      if (!result.ok || !orgId) {
+        return { ok: false, error: result.error || "Could not create your workspace." };
+      }
+      return { ok: true, orgId, emailSent: false, signedIn: true };
     }
     const client = injectedClient ?? (await getClient());
-    if (!client) {
-      return {
-        ok: false,
-        error: isCloudflareBackendEnabled()
-          ? "Self-service registration is not available in Cloudflare mode."
-          : "Backend not configured.",
-      };
-    }
+    if (!client) return { ok: false, error: "Backend not configured." };
     const { data, error } = await client.functions.invoke("register_org", { body: input });
     if (error) {
       try {
