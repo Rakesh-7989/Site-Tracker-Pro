@@ -13,9 +13,9 @@
 
 | ID | Title | Workstream | Priority | Status | Owner | Founder decision? | Est. |
 |---|---|---|---|---|---|---|---|
-| BL-001 | Delete live `CASHFREE_*` secrets + `cashfree-plan-link`/`cashfree-webhook` EF deployments | STP-024 | P0 | open | DevOps/Release | Yes (credentials change) | Small |
-| BL-002 | Reconcile `main` tree (`fe16543`) vs `prod` tree (`ab31ea6`) divergence | STP-001 | P0 | open | Team Lead | No | Medium |
-| BL-003 | Re-verify `SUPABASE_ACCESS_TOKEN`, then clean up live Cashfree EFs/secrets | STP-024 | P0 | open | Backend Engineer | Yes | Small |
+| BL-001 | Delete live `CASHFREE_*` secrets + `cashfree-plan-link`/`cashfree-webhook` EF deployments | STP-024 | P0 | complete | DevOps/Release | Yes (credentials change) | Small |
+| BL-002 | Reconcile `main` tree vs `prod` tree divergence | STP-001 | P0 | complete | Team Lead | No | Medium |
+| BL-003 | Re-verify `SUPABASE_ACCESS_TOKEN`, then clean up live Cashfree EFs/secrets | STP-024 | P0 | complete | Backend Engineer | Yes | Small |
 
 ## P1 — Customer-facing completion
 
