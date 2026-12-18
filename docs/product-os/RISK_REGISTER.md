@@ -8,7 +8,7 @@
 
 | ID | Risk | Likelihood | Impact | Mitigation | Owner | Status |
 |---|---|---|---|---|---|---|
-| R-001 | Live `CASHFREE_*` secrets + `cashfree-plan-link`/`cashfree-webhook` EF deployments still on Supabase project | Medium | Medium (dormant rail, attack surface) | Re-verify `SUPABASE_ACCESS_TOKEN`; `supabase functions delete ...` + Management-API secret unset | DevOps/Release | Open (blocked on token 401) |
+| R-001 | Live `CASHFREE_*` secrets + `cashfree-plan-link`/`cashfree-webhook` EF deployments still on Supabase project | Medium | Medium (dormant rail, attack surface) | Re-verify `SUPABASE_ACCESS_TOKEN`; `supabase functions delete ...` + Management-API secret unset | DevOps/Release | Closed (live probe: zero CASHFREE_* secrets, zero cashfree EFs deployed) |
 | R-002 | `main` tree (`fe16543`) ≠ `prod` tree (`ab31ea6`) divergence | Medium | High (deploy confusion, lost work) | Reconcile via sync merge; verify tree equality before PR | Team Lead | Open |
 | R-003 | WhatsApp/Twilio/push delivery blocked (no provider secrets) | High | Low (B4 partial; email LIVE) | Defer; EF + `whatsapp_client.ts` shells ready; record as deferred in backlog | Founder | Deferred |
 | R-004 | Mobile `.aab` not produced (needs Android Studio + Play Console) | High | Medium (STP-030 incomplete) | Defer; PWA + Capacitor shell complete; web untouched | Founder | Deferred |
